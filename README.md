@@ -1,8 +1,8 @@
 # A 股消费行业财务分析看板
 
-基于 Streamlit 的交互式可视化看板，面向普通投资者快速分析 A 股消费行业上市公司的财务状况。
+基于 Streamlit 的交互式分析看板，面向普通投资者与课程项目，分析 A 股消费行业上市公司的财务状况。
 
-> 当前使用**模拟数据**（42 家公司 × 2021–2025 年），仅用于功能演示，非真实财务数据。
+> 数据来自 **AkShare**（新浪财经 / 东方财富公开财务数据），42 家消费行业公司 × 2021–2025 年报，**真实财务数据**。仅供分析演示，不构成投资建议。
 
 本仓库同时保留了早期练手的小应用，两者互不冲突：
 
@@ -18,6 +18,11 @@
 2. **条件筛选选股** — 滑块设置 ROE、毛利率、负债率、营收增速等门槛，自动筛选并计算综合得分排序
 3. **公司详情分析** — 近 N 年指标趋势折线图 + 与行业平均对比的雷达图
 4. **风险预警提示** — 自动标记应收账款异常、存货异常、现金流连续为负、高负债公司
+5. **深度分析（问题驱动）** — 从"展示数据"升级为"用数据回答问题"，四个子模块均**自动生成结论**：
+   - **Q1 盈利质量**：高 ROE 就一定赚钱吗？ROE × 现金含量四象限，识别"纸面富贵"公司
+   - **Q2 增长含金量**：高增长是真增长还是赊账？应收/存货增速差匹配检验
+   - **Q3 行业结构**：五大消费赛道谁的赚钱质量最高？三维标准化综合排名
+   - **Q4 风险信号有效性**：异常信号能提前预警吗？用历史数据做分组回测验证
 
 ## 本地运行
 
@@ -42,17 +47,23 @@ Windows 用户也可直接双击 `run.bat`（需先完成第 1–3 步）。
 
 浏览器打开 `http://localhost:8501` 即可。
 
-## 替换为真实数据
+## 数据来源与更新
 
-把 Tushare Pro 拉取的数据整理成与 `data/financial_data.csv` 相同的列结构，覆盖该文件即可。app 会自动读取新数据，无需重启。
+真实财务数据由 `data/fetch_real_data.py` 通过 AkShare 拉取，**免费、无需 token、无积分门槛**：
 
-必需列：
+```bash
+python data/fetch_real_data.py
+```
+
+该脚本会重新拉取 42 家公司 2021–2025 年报数据并覆盖 `data/financial_data.csv`。app 检测到文件更新后自动重新读取，无需重启。
+
+数据字段：
 - `code`, `name`, `industry`, `year`
 - `roe`, `gross_margin`, `net_margin`, `revenue_growth`, `profit_growth`
 - `debt_ratio`, `current_ratio`, `operating_cashflow`, `cashflow_to_profit`
 - `ar_growth_gap`, `inventory_growth_gap`
 
-`data/generate_data.py` 是模拟数据生成脚本，可作为字段格式的参考。
+`data/financial_data_mock_backup.csv` 是早期模拟数据的备份，仅作留底，app 不读取。
 
 ## 部署到 Streamlit Cloud
 
@@ -63,4 +74,4 @@ Windows 用户也可直接双击 `run.bat`（需先完成第 1–3 步）。
 
 ## 技术栈
 
-Python · Streamlit · Pandas · Plotly · NumPy
+Python · Streamlit · Pandas · Plotly · NumPy · AkShare
