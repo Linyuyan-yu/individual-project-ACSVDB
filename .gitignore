@@ -23,3 +23,7 @@ Thumbs.db
 .idea/
 backup-existing-repo/
 push_via_api.py
+
+# 临时日志与数据备份（不上传）
+data/fetch_log.txt
+data/financial_data_mock_backup.csv
