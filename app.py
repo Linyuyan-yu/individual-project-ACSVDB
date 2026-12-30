@@ -2,9 +2,11 @@
 A 股消费行业财务分析可视化看板
 基于开题报告设计：行业对比概览 / 条件筛选选股 / 公司详情分析 / 风险预警提示
 数据来自 AkShare（东方财富公开财务数据），大消费行业公司 2021-2025 年报真实数据。
-含四个展示模块 + 一个深度分析模块（问题驱动，自动生成结论）。
+含四个展示模块、一个深度分析模块（问题驱动，自动生成结论），
+以及一个大模型辅助解读模块（本地核实指标后调用 DeepSeek 生成可溯源结论）。
 """
 import os
+import re
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -84,6 +86,177 @@ def style_bar_colors(values):
     return ["#C0392B" if v >= 0 else "#27AE60" for v in values]
 
 
+# ---------------- 大模型辅助解读：本地校验与 Prompt 组装 ----------------
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_COMPANIES = 20
+MAX_MATERIAL_CHARS = 6000
+
+
+def get_llm_config():
+    """从 Streamlit Cloud Secrets 或环境变量读取大模型配置，绝不在代码中硬编码密钥。"""
+    cfg = {
+        "key": "",
+        "model": "deepseek-flash",
+        "base_url": "https://api.deepseek.com",
+    }
+    try:
+        cfg["key"] = str(st.secrets.get("LLM_API_KEY", "") or "")
+        cfg["model"] = str(st.secrets.get("LLM_MODEL", cfg["model"]) or cfg["model"])
+        cfg["base_url"] = str(st.secrets.get("LLM_BASE_URL", cfg["base_url"]) or cfg["base_url"])
+    except Exception:
+        pass
+    if not cfg["key"]:
+        cfg["key"] = os.environ.get("LLM_API_KEY", "")
+    return cfg
+
+
+def split_tokens(text):
+    """把粘贴文本拆成公司简称或代码列表。"""
+    return [p.strip() for p in re.split(r"[,，;；、\s\n\r]+", text.strip()) if p.strip()]
+
+
+def extract_company_tokens(uploaded, manual_text):
+    """从上传的 CSV/Excel/TXT 或粘贴框中提取公司简称或 6 位代码。"""
+    raw = split_tokens(manual_text)
+    if uploaded is not None:
+        if uploaded.size > MAX_UPLOAD_BYTES:
+            raise ValueError("公司清单文件超过 2MB，请精简后再上传。")
+        fname = uploaded.name.lower()
+        table = None
+        try:
+            if fname.endswith((".xlsx", ".xls")):
+                table = pd.read_excel(uploaded)
+            elif fname.endswith(".csv"):
+                table = pd.read_csv(uploaded)
+        except Exception as exc:
+            raise ValueError(f"表格解析失败（Excel 需安装 openpyxl）：{exc}") from exc
+        if table is not None and not table.empty:
+            target = None
+            for col in table.columns:
+                c = str(col).lower()
+                if any(k in c for k in ("name", "公司", "简称", "名称", "股票")):
+                    target = col
+                    break
+            if target is None:
+                for col in table.columns:
+                    c = str(col).lower()
+                    if any(k in c for k in ("code", "代码")):
+                        target = col
+                        break
+            if target is None:
+                target = table.columns[0]
+            raw.extend([str(v).strip() for v in table[target].dropna().tolist() if str(v).strip()])
+        else:
+            uploaded.seek(0)
+            raw.extend(split_tokens(uploaded.getvalue().decode("utf-8", errors="ignore")))
+    return list(dict.fromkeys(raw))
+
+
+def match_companies(tokens, universe_df):
+    """将用户输入精确匹配到本地财务库，返回已收录与未收录两组。"""
+    name_set = set(universe_df["name"].astype(str))
+    code_map = dict(zip(universe_df["code"].astype(str).str.zfill(6), universe_df["name"].astype(str)))
+    matched, unmatched = [], []
+    for token in tokens:
+        t = str(token).strip()
+        clean = re.sub(r"\.(sh|sz|bj)$", "", t.lower())
+        digits = re.sub(r"\D", "", clean)
+        if len(digits) == 6 and digits in code_map:
+            matched.append(code_map[digits])
+            continue
+        if t in name_set:
+            matched.append(t)
+            continue
+        hits = [n for n in name_set if t in n]
+        if len(hits) == 1:
+            matched.append(hits[0])
+        else:
+            unmatched.append(t)
+    return list(dict.fromkeys(matched)), unmatched
+
+
+def build_fact_sheet(names, universe_df):
+    """只输出本地库中已核实的指标，供展示与 Prompt 使用，杜绝模型自行编数。"""
+    latest = int(universe_df["year"].max())
+    sub = universe_df[universe_df["name"].isin(names)]
+    rows = []
+    for name in names:
+        g = sub[sub["name"] == name].sort_values("year")
+        if g.empty:
+            continue
+        cur = g[g["year"] == latest]
+        if cur.empty:
+            cur = g.tail(1)
+        r = cur.iloc[0]
+        risk = 0
+        for _, rr in cur.iterrows():
+            if pd.notna(rr["ar_growth_gap"]) and rr["ar_growth_gap"] > 15:
+                risk += 1
+            if pd.notna(rr["inventory_growth_gap"]) and rr["inventory_growth_gap"] > 15:
+                risk += 1
+            if pd.notna(rr["debt_ratio"]) and rr["debt_ratio"] > 70:
+                risk += 1
+            if pd.notna(rr["operating_cashflow"]) and rr["operating_cashflow"] < 0:
+                risk += 1
+
+        def fmt(v, unit=""):
+            return "未披露" if pd.isna(v) else f"{v:.2f}{unit}"
+
+        roe_series = ", ".join(
+            f"{int(y)}:{v:.1f}%" for y, v in zip(g["year"], g["roe"]) if pd.notna(v)
+        )
+        rows.append({
+            "公司": name, "行业": r["industry"], "年份": int(r["year"]),
+            "ROE(%)": fmt(r["roe"]), "毛利率(%)": fmt(r["gross_margin"]),
+            "营收增速(%)": fmt(r["revenue_growth"]), "净利增速(%)": fmt(r["profit_growth"]),
+            "资产负债率(%)": fmt(r["debt_ratio"]), "现金含量": fmt(r["cashflow_to_profit"]),
+            "应收增速差(pp)": fmt(r["ar_growth_gap"]), "风险信号数": risk,
+            "历年ROE": roe_series,
+        })
+    return pd.DataFrame(rows)
+
+
+def build_prompt(question, facts_df, unmatched, material_text=""):
+    """结构化 Prompt：只传入已核实数值与明确口径约束。"""
+    lines = [
+        "你是消费行业财务分析助手。请仅依据下方【已核实数据】回答问题，不得编造未提供的数字、公司或结论。",
+        "数据口径：AkShare 东方财富公开年报，2021–2025 年，大消费 12 板块 1000 家上市公司样本；"
+        "现金含量=经营现金流/净利润，应收增速差=应收账款增速减营收增速（单位 pp），风险信号数≥2 视为高风险。",
+        "输出要求：用中文分「核心发现」「风险提示」「数据口径」三段，不超过 450 字；"
+        "每个关键数字须注明公司、年份；未收录公司只说明不在本地样本内，不推测其财务状况；结尾注明不构成投资建议。",
+        f"【用户问题】{question}",
+        "【已核实数据】",
+    ]
+    if not facts_df.empty:
+        lines.append(facts_df.to_string(index=False))
+    else:
+        lines.append("无匹配到本地财务库的公司。")
+    if unmatched:
+        lines.append("【未收录对象】" + "、".join(unmatched[:20]) + "（不在本地 1000 家样本内，不作财务推断）")
+    if material_text.strip():
+        lines.append("【用户补充材料摘录】" + material_text.strip()[:MAX_MATERIAL_CHARS])
+    return "\n".join(lines)
+
+
+def stream_llm_answer(prompt, cfg):
+    """调用 DeepSeek OpenAI 兼容接口，逐段返回模型输出。"""
+    from openai import OpenAI
+
+    client = OpenAI(api_key=cfg["key"], base_url=cfg["base_url"], timeout=60, max_retries=1)
+    resp = client.chat.completions.create(
+        model=cfg["model"],
+        messages=[
+            {"role": "system", "content": "你是严谨的财务数据解读助手，严格遵守给定数据与口径，不臆测、不荐股。"},
+            {"role": "user", "content": prompt},
+        ],
+        stream=True,
+        temperature=0.2,
+    )
+    for chunk in resp:
+        if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+            yield chunk.choices[0].delta.content
+
+
 df_all = load_data(
     DATA_PATH,
     os.path.getmtime(DATA_PATH) if os.path.exists(DATA_PATH) else 0,
@@ -120,9 +293,9 @@ c3.metric("数据年份", f"{sel_year} 年")
 avg_roe = df["roe"].mean()
 c4.metric("平均 ROE", f"{avg_roe:.1f}%", delta=f"{avg_roe - 10:.1f}pp", delta_color="normal")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "📈 行业对比概览", "🔍 条件筛选选股", "🏢 公司详情分析",
-    "⚠️ 风险预警提示", "🔬 深度分析",
+    "⚠️ 风险预警提示", "🔬 深度分析", "🤖 智能解读",
 ])
 
 # ---------------- 模块一：行业对比概览 ----------------
@@ -604,6 +777,97 @@ with tab5:
                              width="stretch", hide_index=True)
         else:
             st.info("多年数据不足，无法进行信号有效性检验。")
+
+# ---------------- 模块六：大模型辅助解读 ----------------
+with tab6:
+    st.subheader("🤖 大模型智能解读")
+    st.caption("上传想了解的公司清单或补充材料：系统先在本地 1000 家财务库核实并计算指标，再交由大模型生成可溯源的解读。")
+    st.info("**设计边界**：大模型只解读本地已核实的数值，不提供也不推测库外财务数字；前五个模块的规则筛选与四问结论保持确定性、可复现。")
+
+    llm_cfg = get_llm_config()
+    llm_ready = bool(llm_cfg["key"].strip())
+
+    col_up, col_q = st.columns([1, 1])
+    with col_up:
+        company_file = st.file_uploader(
+            "上传公司清单（CSV / Excel / TXT）",
+            type=["csv", "xlsx", "xls", "txt"], key="llm_company_file",
+        )
+        manual_names = st.text_area(
+            "或直接粘贴公司简称 / 6 位代码（逗号、空格或换行分隔）",
+            height=82, placeholder="例如：贵州茅台, 600519, 美的集团", key="llm_manual_names",
+        )
+        material_file = st.file_uploader(
+            "可选：上传研报 / 财报摘要（TXT / MD / CSV）",
+            type=["txt", "md", "csv"], key="llm_material_file",
+        )
+    with col_q:
+        question_preset = st.selectbox("选择要回答的问题", [
+            "对比这些公司的盈利能力、成长质量与现金流状况，给出核心结论",
+            "哪些公司存在盈利与现金流背离或应收扩张过快的风险？",
+            "这些公司在所属消费板块中分别处于什么位置？",
+            "自定义问题",
+        ], key="llm_question_preset")
+        custom_q = st.text_area("自定义问题", height=68, key="llm_custom_q") if question_preset == "自定义问题" else ""
+        question = custom_q.strip() if question_preset == "自定义问题" and custom_q.strip() else question_preset
+        st.caption(f"模型：{llm_cfg['model']} · OpenAI 兼容接口 · 结果仅作辅助解读，不构成投资建议")
+
+    material_text = ""
+    if material_file is not None:
+        if material_file.size > MAX_UPLOAD_BYTES:
+            st.error("补充材料超过 2MB，请精简后再上传。")
+        else:
+            material_file.seek(0)
+            material_text = material_file.getvalue().decode("utf-8", errors="ignore")[:MAX_MATERIAL_CHARS]
+            st.caption(f"已读取补充材料 {len(material_text)} 字（超出部分已截断）")
+
+    try:
+        tokens = extract_company_tokens(company_file, manual_names)
+    except ValueError as exc:
+        st.error(str(exc))
+        tokens = []
+    matched, unmatched = match_companies(tokens, df_all) if tokens else ([], [])
+    if len(matched) > MAX_COMPANIES:
+        st.warning(f"匹配到 {len(matched)} 家公司，为保证解读质量与成本，仅取前 {MAX_COMPANIES} 家。")
+        matched = matched[:MAX_COMPANIES]
+
+    facts_df = build_fact_sheet(matched, df_all) if matched else pd.DataFrame()
+    prompt = build_prompt(question, facts_df, unmatched, material_text) if (matched or material_text.strip()) else ""
+
+    if matched:
+        st.markdown("##### ✅ 本地核实结果（来自 2021–2025 财务库）")
+        st.dataframe(facts_df, width="stretch", hide_index=True)
+    if unmatched:
+        st.warning("以下输入未收录于本地 1000 家样本，不会交给模型推测：" + "、".join(unmatched[:20]))
+    if not matched and not material_text.strip():
+        st.info("上传公司清单或粘贴公司名后，系统会先在此展示本地核实结果。")
+
+    with st.expander("查看将发送给大模型的 Prompt（数据防幻觉约束）"):
+        st.code(
+            prompt if prompt else "请先输入公司或补充材料，系统将自动生成仅含已核实数值的 Prompt。",
+            language="text",
+        )
+
+    if not llm_ready:
+        st.warning(
+            "**当前为无密钥降级模式**：API Key 未配置，智能解读按钮已停用，但本地核实与 Prompt 预览可正常演示。"
+            "启用方式：在 Streamlit Cloud 后台 Settings → Secrets 添加 `LLM_API_KEY = '你的 DeepSeek Key'`"
+            "（可选 `LLM_MODEL = 'deepseek-flash'`），保存后自动重启生效；本地开发写入 `.streamlit/secrets.toml`（已在 .gitignore 中排除）。"
+        )
+
+    generate = st.button("生成智能解读", type="primary", disabled=not llm_ready or not prompt, key="llm_generate")
+    if generate and prompt and llm_ready:
+        try:
+            with st.spinner("DeepSeek 正在依据已核实数据生成解读..."):
+                placeholder = st.empty()
+                answer = ""
+                for delta in stream_llm_answer(prompt, llm_cfg):
+                    answer += delta
+                    placeholder.markdown(answer + "▌")
+                placeholder.markdown(answer)
+            st.caption("解读由大模型基于上述已核实数据生成，请以上方本地表格与原始财务库为准。")
+        except Exception as exc:
+            st.error(f"模型调用失败：{exc}。请检查 Secrets 中的 API Key、账户余额与网络连通性。")
 
 st.divider()
 st.caption("Streamlit 看板 · 课程项目 · 财务数据来自 AkShare（新浪财经/东方财富公开数据），仅供分析演示，不构成投资建议")
