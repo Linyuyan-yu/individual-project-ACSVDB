@@ -88,35 +88,58 @@ section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
 }
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] > div { margin-bottom: 6px; }
 
-/* 标签页：文件夹式卡片工作区 */
-.stTabs [data-baseweb="tab-list"] {
+/* 标签页：文件夹式卡片工作区 + 平滑切换动画（适配 Streamlit React Aria DOM） */
+[data-testid="stTabs"] [role="tablist"] {
   display: flex; flex-wrap: wrap; align-items: center;
   gap: 4px; background: #E5EDF9; padding: 7px 9px 0;
   border-radius: 13px 13px 0 0; border: 1px solid var(--line);
   border-bottom: none; margin-bottom: 0;
 }
-.stTabs [data-baseweb="tab"] {
-  display: inline-flex; align-items: center; white-space: nowrap;
-  height: 44px; border-radius: 9px 9px 0 0; padding: 0 18px;
-  color: var(--muted); font-size: 15px; font-weight: 600; transition: all .18s ease;
+[data-testid="stTabs"] [role="tab"] {
+  display: inline-flex; align-items: center; white-space: nowrap; position: relative;
+  height: 44px; padding: 0 18px; border-radius: 9px 9px 0 0;
+  color: var(--muted); font-size: 15px; font-weight: 600;
+  transition: color .18s ease, background .18s ease, box-shadow .18s ease;
 }
-.stTabs [data-baseweb="tab"]:hover { color: var(--brand); background: rgba(255, 255, 255, .6); }
-.stTabs [aria-selected="true"] {
+[data-testid="stTabs"] [role="tab"]:hover { color: var(--brand); background: rgba(255, 255, 255, .6); }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
   background: #FFFFFF !important; color: var(--brand) !important;
   box-shadow: 0 -2px 0 var(--brand) inset;
 }
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
-.stTabs [data-baseweb="tab-panel"] {
+[data-testid="stTabs"] .react-aria-SelectionIndicator {
+  background: var(--brand) !important; height: 3px !important;
+  border-radius: 3px 3px 0 0; animation: tabUnderlineFade .26s ease both;
+}
+@keyframes tabUnderlineFade {
+  from { opacity: .25; }
+  to   { opacity: 1; }
+}
+@keyframes tabPanelIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes tabPanelInSoft {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+[data-testid="stTabPanel"] {
   background: #FFFFFF; border: 1px solid var(--line); border-top: none;
   border-radius: 0 0 14px 14px; padding: 20px 24px 26px;
   box-shadow: 0 6px 20px rgba(18, 33, 58, .05);
+  animation: tabPanelIn .30s cubic-bezier(.22, .8, .3, 1) both;
 }
-.stTabs [data-baseweb="tab-panel"] .stTabs [data-baseweb="tab-list"] {
+[data-testid="stTabPanel"] [role="tablist"] {
   background: #EFF4FB; border-radius: 10px 10px 0 0; padding: 5px 7px 0;
 }
-.stTabs [data-baseweb="tab-panel"] .stTabs [data-baseweb="tab"] { height: 38px; font-size: 14px; padding: 0 14px; }
-.stTabs [data-baseweb="tab-panel"] .stTabs [data-baseweb="tab-panel"] {
+[data-testid="stTabPanel"] [role="tab"] { height: 38px; font-size: 14px; padding: 0 14px; }
+[data-testid="stTabPanel"] [data-testid="stTabPanel"] {
   background: transparent; border: none; box-shadow: none; padding: 12px 0 0; border-radius: 0;
+  animation: tabPanelInSoft .24s ease both;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="stTabPanel"], [data-testid="stTabs"] .react-aria-SelectionIndicator {
+    animation: none !important;
+  }
 }
 
 /* 标题与说明文字 */
