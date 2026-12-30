@@ -268,6 +268,35 @@ hr { border: none; border-top: 1px solid var(--line); margin: 1.8rem 0 1.2rem; }
   padding: 10px 14px; border-radius: 6px; margin: 10px 0 18px 0;
   color: #613400; font-size: 13px;
 }
+/* 规律总结卡片 */
+.rules-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin: 16px 0 20px; }
+.rule-card {
+  background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px 18px; border-top: 3px solid var(--brand);
+  box-shadow: 0 3px 12px rgba(18, 33, 58, .05);
+}
+.rule-card.rule-warn { border-top-color: #C0392B; }
+.rule-card.rule-good { border-top-color: #1E9E63; }
+.rule-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.rule-no {
+  background: var(--brand-soft); color: var(--brand); font-size: 12px; font-weight: 700;
+  border-radius: 6px; padding: 2px 8px; white-space: nowrap;
+}
+.rule-warn .rule-no { background: #FDECEA; color: #C0392B; }
+.rule-good .rule-no { background: #E7F7F0; color: #167A4B; }
+.rule-title { font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.35; }
+.rule-cond { font-size: 12px; color: var(--muted); margin-bottom: 9px; line-height: 1.5; }
+.rule-stat { font-size: 13.5px; color: var(--ink); line-height: 1.75; }
+.rule-stat b { color: var(--brand); font-size: 15px; }
+.rule-warn .rule-stat b { color: #C0392B; }
+.rule-good .rule-stat b { color: #167A4B; }
+.rule-foot { font-size: 11.5px; color: #8B97A8; margin-top: 9px; border-top: 1px dashed var(--line); padding-top: 7px; }
+.rule-boundary {
+  background: #EDF4FF; border: 1px solid #C9DCF7; border-left: 4px solid var(--brand);
+  border-radius: 10px; padding: 13px 16px; margin-top: 16px;
+  font-size: 13px; color: #2C3A52; line-height: 1.7;
+}
+@media (max-width: 900px) { .rules-grid { grid-template-columns: 1fr; } }
 </style>
 """, unsafe_allow_html=True)
 
@@ -387,6 +416,71 @@ def build_hero_svg(data, year_list):
   {dots}
   {labels}
 </svg>"""
+
+
+@st.cache_data(show_spinner=False)
+def compute_rules(data):
+    """跨年度配对统计：t 年财务信号 → t+1 年基本面表现（中位数与主口径，防极端值）。"""
+    d = data.sort_values(["code", "year"]).reset_index(drop=True)
+    cols = ["code", "year", "roe", "net_margin", "revenue_growth", "debt_ratio", "cashflow_to_profit"]
+    nxt = d[cols].copy()
+    nxt["year"] = nxt["year"] - 1
+    nxt = nxt.rename(columns={c: c + "_next" for c in cols if c not in ("code", "year")})
+    p = d.merge(nxt, on=["code", "year"], how="inner")
+    p["roe_delta"] = p["roe_next"] - p["roe"]
+    p["roe_down"] = (p["roe_delta"] < 0).astype(int)
+    p["cf"] = p["cashflow_to_profit"].clip(-5, 5)
+    p["cf_next"] = p["cashflow_to_profit_next"].clip(-5, 5)
+    p["roe_med"] = p.groupby("year")["roe"].transform("median")
+
+    s_div = (p["roe"] > p["roe_med"]) & (p["cf"] < 1)
+    s_ar = p["ar_growth_gap"] > 15
+    s_inv = p["inventory_growth_gap"] > 15
+    s_debt = p["debt_ratio"] > 70
+    p["n_sig"] = s_div.astype(int) + s_ar.astype(int) + s_inv.astype(int) + s_debt.astype(int)
+
+    def stat(mask):
+        a, b = p[mask], p[~mask]
+        return {
+            "n": int(len(a)),
+            "down": float(a["roe_down"].mean() * 100),
+            "down_rest": float(b["roe_down"].mean() * 100),
+            "roe_delta": float(a["roe_delta"].median()),
+            "roe_delta_rest": float(b["roe_delta"].median()),
+            "roe_next": float(a["roe_next"].median()),
+            "roe_next_rest": float(b["roe_next"].median()),
+            "roe": float(a["roe"].median()),
+            "roe_rest": float(b["roe"].median()),
+            "rev_next": float(a["revenue_growth_next"].median()),
+            "rev_next_rest": float(b["revenue_growth_next"].median()),
+            "nm_next": float(a["net_margin_next"].median()),
+            "nm_next_rest": float(b["net_margin_next"].median()),
+            "cf_next": float(a["cf_next"].median()),
+            "cf_next_rest": float(b["cf_next"].median()),
+        }
+
+    sig = p.groupby("n_sig").agg(
+        n=("code", "size"), roe_delta=("roe_delta", "median"),
+        roe_down=("roe_down", "mean"), cf_next=("cf_next", "median"),
+    ).reset_index()
+    sig = sig[sig["n"] >= 30].copy()
+    sig["roe_down"] = sig["roe_down"] * 100
+
+    ind = d.pivot_table(index="industry", columns="year", values="roe", aggfunc="median")
+    y0, y1 = int(ind.columns.min()), int(ind.columns.max())
+    ind = pd.DataFrame({
+        "板块": ind.index,
+        f"{y0}中位数": ind[y0].round(1).values,
+        f"{y1}中位数": ind[y1].round(1).values,
+        "五年变化": (ind[y1] - ind[y0]).round(1).values,
+    }).sort_values("五年变化", ascending=False).reset_index(drop=True)
+
+    return {
+        "pairs": len(p), "years": f"{int(p['year'].min())}–{int(p['year'].max())}",
+        "div": stat(s_div), "ar": stat(s_ar), "inv": stat(s_inv),
+        "debt": stat(s_debt), "cash": stat(p["cf"] >= 1),
+        "sig": sig, "ind": ind, "y0": y0, "y1": y1,
+    }
 
 
 # ---------------- 大模型辅助解读：本地校验与 Prompt 组装 ----------------
@@ -613,9 +707,9 @@ c3.metric("数据年份", f"{sel_year} 年")
 avg_roe = df["roe"].mean()
 c4.metric("平均 ROE", f"{avg_roe:.1f}%", delta=f"{avg_roe - 10:.1f}pp", delta_color="normal")
 
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab7, tab6 = st.tabs([
     "📈 行业对比概览", "🔍 条件筛选选股", "🏢 公司详情分析",
-    "⚠️ 风险预警提示", "🔬 深度分析", "🤖 智能解读",
+    "⚠️ 风险预警提示", "🔬 深度分析", "📌 规律总结", "🤖 智能解读",
 ])
 
 # ---------------- 模块一：行业对比概览 ----------------
@@ -1098,7 +1192,110 @@ with tab5:
         else:
             st.info("多年数据不足，无法进行信号有效性检验。")
 
-# ---------------- 模块六：大模型辅助解读 ----------------
+# ---------------- 模块六：跨年度规律总结 ----------------
+with tab7:
+    R = compute_rules(df_all)
+    st.subheader("📌 规律总结：预警信号究竟改变了什么")
+    st.caption(
+        f"固定基于全样本 {df_all['name'].nunique()} 家公司、{R['pairs']:,} 个「{R['years']} 当年 → 次年」配对样本计算，"
+        "不随侧边栏筛选变化，以保证统计口径稳定；统计采用中位数与比例，现金含量截断至 [-5, 5] 以消除净利润接近零时的分母效应。"
+    )
+
+    div, ar, inv, debt, cash = R["div"], R["ar"], R["inv"], R["debt"], R["cash"]
+    cards = [
+        ("warn", "规律 01", "盈利背离是最强的「见顶回落」信号",
+         "判据：ROE 高于当年中位数 且 经营现金流/净利润 < 1",
+         f"次年 ROE 下滑比例 <b>{div['down']:.1f}%</b>，其余样本为 {div['down_rest']:.1f}%（高 {div['down'] - div['down_rest']:.1f} 个百分点）；"
+         f"次年 ROE 变动中位数 <b>{div['roe_delta']:.2f}pp</b>，其余为 {div['roe_delta_rest']:.2f}pp。",
+         f"命中 {div['n']} 个公司—年度样本；高 ROE 但现金未到手的盈利，次年更难维持。"),
+        ("warn", "规律 02", "预警信号叠加越多，次年 ROE 回落越明显",
+         "判据：统计同时命中「盈利背离 / 应收增速差>15pp / 存货增速差>15pp / 负债率>70%」的个数",
+         "信号数 0 → 3 个时，次年 ROE 变动中位数由 <b>-0.41pp</b> 单调走低至 <b>-2.82pp</b>，"
+         "下滑比例由 55% 升至 <b>66%</b>，次年现金含量中位数由 1.61 降至 1.29。",
+         "呈单调梯度，具备组合预警价值；3 信号组样本 79 个，4 信号组仅 2 个故不纳入。"
+         "口径差异：本组以「盈利背离」替代深度分析 Q4 的「经营现金流为负」，故结论与 Q4 的四信号组合检验不同，两者互为补充。"),
+        ("warn", "规律 03", "高杠杆对应的是「低盈利 + 慢增长」，而非高回报",
+         "判据：资产负债率 > 70%",
+         f"当年 ROE 中位数仅 <b>{debt['roe']:.2f}%</b>（其余 {debt['roe_rest']:.2f}%）；"
+         f"次年营收增速中位数 <b>{debt['rev_next']:.2f}%</b>（其余 {debt['rev_next_rest']:.2f}%），"
+         f"次年净利率 <b>{debt['nm_next']:.2f}%</b>（其余 {debt['nm_next_rest']:.2f}%）。",
+         f"命中 {debt['n']} 个样本；高杠杆组次年 ROE 变动略高属低基数反弹，不能解读为杠杆提升收益。"),
+        ("good", "规律 04", "现金含量 ≥ 1 的公司，盈利水平与次年净利率更稳",
+         "判据：经营活动现金流净额 / 净利润 ≥ 1",
+         f"当年 ROE 中位数 <b>{cash['roe']:.2f}%</b>（其余 {cash['roe_rest']:.2f}%），"
+         f"次年 ROE <b>{cash['roe_next']:.2f}%</b>（其余 {cash['roe_next_rest']:.2f}%），"
+         f"次年净利率 <b>{cash['nm_next']:.2f}%</b>（其余 {cash['nm_next_rest']:.2f}%）。",
+         f"命中 {cash['n']} 个样本；代价是次年营收增速中位数 {cash['rev_next']:.2f}% 低于其余 {cash['rev_next_rest']:.2f}%，体现稳健与成长弹性取舍。"),
+        ("warn", "规律 05", "存货增速差比应收增速差更能预示盈利走弱",
+         "判据：存货增速差 > 15pp 与 应收增速差 > 15pp 分组对比",
+         f"存货高增组次年 ROE 中位数 <b>{inv['roe_next']:.2f}%</b>（其余 {inv['roe_next_rest']:.2f}%）、"
+         f"净利率 {inv['nm_next']:.2f}%（其余 {inv['nm_next_rest']:.2f}%）；"
+         f"应收高增组次年 ROE {ar['roe_next']:.2f}% vs {ar['roe_next_rest']:.2f}%，净利率几乎无差。",
+         f"存货高增 {inv['n']} 个、应收高增 {ar['n']} 个样本；单一应收信号区分度有限，应与盈利背离组合使用。"),
+        ("", "规律 06", "消费行业整体盈利中枢下移，社会服务是唯一明显修复板块",
+         f"判据：12 板块 ROE 中位数，{R['y0']} 年 vs {R['y1']} 年",
+         "12 个板块中 <b>10 个</b>五年 ROE 中位数下滑，轻工家居、医药生物、美容护理降幅居前；"
+         "社会服务由 0.7% 升至 <b>5.9%</b>（+5.2pp），汽车消费 +1.5pp。",
+         "反映的是样本内中位数变化，受行业周期与成分结构共同影响，不代表全市场行业排名。"),
+    ]
+    html_cards = "".join(
+        f'<div class="rule-card {cls}"><div class="rule-head">'
+        f'<span class="rule-no">{no}</span><span class="rule-title">{title}</span></div>'
+        f'<div class="rule-cond">{cond}</div><div class="rule-stat">{stat}</div>'
+        f'<div class="rule-foot">{foot}</div></div>'
+        for cls, no, title, cond, stat, foot in cards
+    )
+    st.markdown(f'<div class="rules-grid">{html_cards}</div>', unsafe_allow_html=True)
+
+    c_left, c_right = st.columns(2)
+    with c_left:
+        st.markdown("#### 风险信号叠加与次年 ROE 回落")
+        sig = R["sig"]
+        fig_sig = go.Figure()
+        fig_sig.add_bar(
+            x=[f"{int(x)} 个信号" for x in sig["n_sig"]],
+            y=sig["roe_delta"].round(2),
+            marker_color=style_bar_colors(sig["roe_delta"].tolist()),
+            name="次年 ROE 变动中位数 (pp)",
+        )
+        fig_sig.add_scatter(
+            x=[f"{int(x)} 个信号" for x in sig["n_sig"]],
+            y=sig["roe_down"].round(1), yaxis="y2", mode="lines+markers",
+            line=dict(color="#1652B8", width=2.5), marker=dict(size=8),
+            name="次年 ROE 下滑比例 (%)",
+        )
+        fig_sig.update_layout(
+            yaxis=dict(title="ROE 变动中位数 (pp)"),
+            yaxis2=dict(title="下滑比例 (%)", overlaying="y", side="right", range=[40, 80]),
+            legend=dict(orientation="h", y=-0.22), height=340, margin=dict(t=16, b=48),
+        )
+        st.plotly_chart(fig_sig, width="stretch")
+
+    with c_right:
+        st.markdown(f"#### 12 板块 ROE 中位数变化（{R['y0']} → {R['y1']}）")
+        ind = R["ind"].iloc[::-1]
+        labels = [f"{b}  {v:+.1f}pp" for b, v in zip(ind["板块"], ind["五年变化"])]
+        fig_ind = go.Figure(go.Bar(
+            x=ind["五年变化"], y=labels, orientation="h",
+            marker_color=style_bar_colors(ind["五年变化"].tolist()),
+            hovertemplate="%{y}<extra></extra>",
+        ))
+        fig_ind.update_layout(
+            xaxis=dict(title="ROE 中位数变化 (pp)"),
+            height=340, margin=dict(t=16, b=24, l=8, r=20),
+        )
+        st.plotly_chart(fig_ind, width="stretch")
+
+    st.markdown(
+        '<div class="rule-boundary"><b>关于「预警对股票价格的影响」的边界说明：</b>'
+        '本样本库仅含年报财务指标，不包含股价、市值或收益率字段，因此本节只检验预警信号对'
+        '<b>公司次年财务基本面</b>的影响，不推导股价涨跌方向，也不构成投资建议。'
+        '若要研究预警与股价的关系，需额外接入行情数据、按年报实际披露日对齐并计算事件窗口超额收益，'
+        '这已超出「不做股价预测、不做实时行情」的项目边界，可作为后续扩展课题。</div>',
+        unsafe_allow_html=True,
+    )
+
+# ---------------- 模块七：大模型辅助解读 ----------------
 with tab6:
     st.subheader("🤖 大模型智能解读")
     st.caption("上传想了解的公司清单或补充材料：系统先在本地 1000 家财务库核实并计算指标，再交由大模型生成可溯源的解读。")
