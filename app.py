@@ -21,16 +21,138 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    .block-container { padding-top: 1.6rem; }
-    .stTabs [data-baseweb="tab"] { font-size: 15px; font-weight: 600; }
-    h1 { font-size: 30px !important; }
-    .caption-note {
-        background: #FFF7E6; border-left: 4px solid #FA8C16;
-        padding: 10px 14px; border-radius: 4px; margin: 10px 0 18px 0;
-        color: #613400; font-size: 13px;
-    }
+:root {
+  --brand: #1E4FA8;
+  --brand-dark: #163C82;
+  --brand-soft: #E8EFF8;
+  --ink: #1A2230;
+  --muted: #5A6A80;
+  --line: #E3E9F2;
+  --bg: #F5F7FB;
+}
+html, body, [class*="css"] {
+  font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+}
+.stApp { background: var(--bg); }
+.block-container { padding-top: 1.2rem; padding-bottom: 2.6rem; max-width: 1480px; }
+
+/* 顶部品牌横幅 */
+.hero-banner {
+  background: linear-gradient(120deg, #163C82 0%, #1E4FA8 54%, #2B6BD6 100%);
+  border-radius: 14px; padding: 22px 28px; color: #FFFFFF;
+  margin-bottom: 18px; position: relative; overflow: hidden;
+  box-shadow: 0 6px 20px rgba(30, 79, 168, 0.16);
+}
+.hero-banner::after {
+  content: ""; position: absolute; right: -60px; top: -70px;
+  width: 260px; height: 260px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+}
+.hero-kicker { font-size: 11.5px; letter-spacing: 1.4px; opacity: .84; margin-bottom: 6px; font-weight: 600; }
+.hero-title { font-size: 27px; font-weight: 700; letter-spacing: .5px; line-height: 1.25; }
+.hero-sub { font-size: 13px; opacity: .9; margin-top: 7px; }
+.hero-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.hero-badge {
+  background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 600;
+}
+
+/* 侧边栏 */
+section[data-testid="stSidebar"] { background: #FFFFFF; border-right: 1px solid var(--line); }
+section[data-testid="stSidebar"] .block-container { padding: 1.6rem 1.1rem; }
+section[data-testid="stSidebar"] h2 {
+  font-size: 17px !important; color: var(--brand) !important;
+  border-bottom: 2px solid var(--brand-soft); padding-bottom: 8px; margin-bottom: 14px;
+}
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+  font-size: 12px; color: var(--muted); line-height: 1.6;
+}
+
+/* 标签页 */
+.stTabs [data-baseweb="tab-list"] {
+  gap: 4px; background: #EAF0F8; padding: 5px;
+  border-radius: 11px; border: 1px solid var(--line); margin-bottom: 14px;
+}
+.stTabs [data-baseweb="tab"] {
+  height: 40px; border-radius: 8px; padding: 0 14px;
+  color: var(--muted); font-size: 14px; font-weight: 600; transition: all .18s ease;
+}
+.stTabs [data-baseweb="tab"]:hover { color: var(--brand); background: rgba(255, 255, 255, .55); }
+.stTabs [aria-selected="true"] {
+  background: #FFFFFF !important; color: var(--brand) !important;
+  box-shadow: 0 2px 8px rgba(30, 79, 168, .10);
+}
+.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
+
+/* 标题与说明文字 */
+h1, h2, h3 { color: var(--ink); letter-spacing: .2px; }
+h2 { font-size: 21px !important; font-weight: 700 !important; margin: 8px 0 4px !important; }
+h3 { font-size: 17px !important; font-weight: 700 !important; color: var(--brand) !important; margin: 10px 0 6px !important; }
+[data-testid="stCaptionContainer"] { color: #64748B; font-size: 12.5px; }
+label[data-testid="stWidgetLabel"] p { font-weight: 600; color: #334155; font-size: 13.5px; }
+
+/* 指标卡 */
+.block-container div[data-testid="stMetric"] {
+  background: #FFFFFF; border: 1px solid var(--line); border-top: 3px solid var(--brand);
+  border-radius: 11px; padding: 14px 16px; box-shadow: 0 2px 10px rgba(30, 79, 168, .04);
+}
+div[data-testid="stMetricLabel"] { color: var(--muted); font-size: 13px; font-weight: 600; }
+div[data-testid="stMetricValue"] { color: var(--ink); font-size: 25px; font-weight: 700; }
+div[data-testid="stMetricDelta"] { font-size: 12.5px; }
+
+/* 提示框、折叠面板与按钮 */
+div[data-testid="stAlert"] { border-radius: 10px; border-left-width: 4px !important; padding: 12px 14px; }
+[data-testid="stExpander"] { border: 1px solid var(--line) !important; border-radius: 10px; background: #FFFFFF; overflow: hidden; }
+[data-testid="stExpander"] summary { color: var(--brand); font-weight: 600; }
+.stButton > button {
+  border-radius: 9px; border: 1px solid #CBD5E1; font-weight: 600;
+  padding: .45rem 1.1rem; transition: all .16s ease;
+}
+.stButton > button[kind="primary"] {
+  background: linear-gradient(135deg, #1E4FA8, #2B6BD6);
+  color: #FFFFFF; border: none; box-shadow: 0 3px 10px rgba(30, 79, 168, .22);
+}
+.stButton > button[kind="primary"]:hover {
+  background: linear-gradient(135deg, #163C82, #1E4FA8);
+  box-shadow: 0 4px 14px rgba(30, 79, 168, .30);
+}
+.stButton > button:disabled { opacity: .5; }
+
+/* 输入控件与表格 */
+[data-testid="stFileUploaderDropzone"] {
+  border: 1.5px dashed #B9C8DE !important; border-radius: 10px;
+  background: #FAFCFF; padding: 10px;
+}
+[data-testid="stTextArea"] textarea, [data-testid="stTextInput"] input {
+  border-radius: 8px; border-color: #D6DCE5;
+}
+[data-baseweb="select"] > div { border-radius: 8px; border-color: #D6DCE5; }
+[data-testid="stDataFrame"] { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+hr { border: none; border-top: 1px solid var(--line); margin: 1.6rem 0 1rem; }
+
+.caption-note {
+  background: #FFF7E6; border-left: 4px solid #FA8C16;
+  padding: 10px 14px; border-radius: 6px; margin: 10px 0 18px 0;
+  color: #613400; font-size: 13px;
+}
 </style>
 """, unsafe_allow_html=True)
+
+import plotly.io as pio
+pio.templates["consumer_theme"] = go.layout.Template(
+    layout=dict(
+        font=dict(family="Microsoft YaHei, PingFang SC, Arial, sans-serif", size=12, color="#2C3A4B"),
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        colorway=["#1E4FA8", "#C0392B", "#2E86DE", "#27AE60", "#E67E22", "#9B59B6", "#16A085", "#8E44AD"],
+        hoverlabel=dict(bgcolor="#1E4FA8", bordercolor="#1E4FA8", font=dict(color="white", size=12)),
+        xaxis=dict(gridcolor="#EEF2F7", zerolinecolor="#D6DCE5", linecolor="#D6DCE5"),
+        yaxis=dict(gridcolor="#EEF2F7", zerolinecolor="#D6DCE5", linecolor="#D6DCE5"),
+        title=dict(font=dict(size=15, color="#1A2230")),
+        legend=dict(font=dict(size=11, color="#4A5568")),
+    )
+)
+pio.templates.default = "consumer_theme"
 
 DATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "financial_data.csv")
 
@@ -283,8 +405,20 @@ if not sel_industries:
 df = df_all[(df_all["industry"].isin(sel_industries)) & (df_all["year"] == sel_year)].copy()
 latest_year = int(df_all["year"].max())
 
-st.title("📊 A 股消费行业财务分析看板")
-st.markdown(f'<div class="caption-note">📡 数据来源：AkShare（东方财富公开财务数据），{df_all["name"].nunique()} 家大消费行业上市公司 2021–2025 年报真实数据。投资有风险，本工具仅供分析演示，不构成投资建议。</div>', unsafe_allow_html=True)
+st.markdown(f"""
+<div class="hero-banner">
+  <div class="hero-kicker">SWUFE · 数据分析与可视化课程项目</div>
+  <div class="hero-title">A 股消费行业财务分析看板</div>
+  <div class="hero-sub">规则筛选 · 问题驱动深度分析 · 大模型辅助解读，所有结论可回溯至原始财务数据</div>
+  <div class="hero-badges">
+    <span class="hero-badge">{df_all["name"].nunique()} 家上市公司</span>
+    <span class="hero-badge">{len(df_all):,} 条年度记录</span>
+    <span class="hero-badge">{len(industries)} 个大消费板块</span>
+    <span class="hero-badge">{years[0]}–{years[-1]} 年报</span>
+    <span class="hero-badge">AkShare 真实数据</span>
+  </div>
+</div>
+""", unsafe_allow_html=True)
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("覆盖公司", f"{df['name'].nunique()} 家")
