@@ -23,6 +23,16 @@
    - **Q2 增长含金量**：高增长是真增长还是赊账？应收/存货增速差匹配检验
    - **Q3 行业结构**：十二大消费赛道谁的赚钱质量最高？三维标准化综合排名
    - **Q4 风险信号有效性**：异常信号能提前预警吗？用历史数据做分组回测验证
+6. **智能解读（大模型辅助）** — 使用者上传公司清单（CSV/Excel/TXT）或研报摘要，系统先在本地 1000 家财务库精确匹配并计算指标，再把已核实数据与统计口径组装成结构化 Prompt，调用 DeepSeek（OpenAI 兼容接口）流式生成「核心发现 / 风险提示 / 数据口径」三段解读。页面可展开审查完整 Prompt，未收录公司不作推测。所有数字来自本地确定性计算，大模型只负责解读，不构成投资建议。
+
+### 大模型密钥配置（可选）
+
+密钥不写入代码、不进入公开仓库，通过环境变量或 Streamlit Secrets 注入：
+
+- **Streamlit Cloud**：在应用后台 `Settings → Secrets` 添加 `LLM_API_KEY = '你的 DeepSeek Key'`（可选 `LLM_MODEL = 'deepseek-flash'`、`LLM_BASE_URL = 'https://api.deepseek.com'`），保存后自动重启生效。
+- **本地运行**：在项目根目录新建 `.streamlit/secrets.toml` 写入相同内容（该文件已在 `.gitignore` 中排除），或设置系统环境变量 `LLM_API_KEY`。
+
+未配置密钥时应用自动进入**降级模式**：智能解读按钮停用，但本地核实表格与 Prompt 预览可正常演示，不影响其余五个模块。
 
 ## 本地运行
 
@@ -77,4 +87,4 @@ python data/fetch_bulk_data.py
 
 ## 技术栈
 
-Python · Streamlit · Pandas · Plotly · NumPy · AkShare
+Python · Streamlit · Pandas · Plotly · NumPy · AkShare · OpenAI SDK（DeepSeek 兼容接口）
