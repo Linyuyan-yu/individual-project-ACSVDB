@@ -42,12 +42,18 @@ html, body, [class*="css"] {
 .stApp { background: var(--bg); }
 .block-container { padding-top: 1.1rem; padding-bottom: 2.4rem; max-width: 1480px; }
 
-/* 顶部品牌横幅 */
+/* 顶部品牌横幅：流动光晕 + 数据驱动矢量插画 */
 .hero-banner {
   background: linear-gradient(118deg, #0D2F6E 0%, #1652B8 52%, #2B6BD6 100%);
+  background-size: 220% 220%;
+  animation: heroFlow 16s ease-in-out infinite;
   border-radius: 16px; padding: 26px 32px 24px; color: #FFFFFF;
   margin-bottom: 18px; position: relative; overflow: hidden;
   box-shadow: 0 10px 26px rgba(13, 47, 110, 0.20);
+}
+@keyframes heroFlow {
+  0%, 100% { background-position: 0% 50%; }
+  50%      { background-position: 100% 50%; }
 }
 .hero-banner::before {
   content: ""; position: absolute; inset: 0;
@@ -59,10 +65,31 @@ html, body, [class*="css"] {
   width: 320px; height: 320px; border-radius: 50%;
   background: radial-gradient(circle, rgba(255,255,255,.16), rgba(255,255,255,0) 70%);
   pointer-events: none;
+  animation: heroGlow 9s ease-in-out infinite;
+}
+@keyframes heroGlow {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: .85; }
+  50%      { transform: translate(-26px, 18px) scale(1.14); opacity: 1; }
+}
+.hero-content { position: relative; z-index: 2; max-width: 66%; }
+.hero-chart {
+  position: absolute; right: 26px; top: 50%; transform: translateY(-50%);
+  width: 330px; z-index: 1; pointer-events: none;
 }
 .hero-kicker {
   font-size: 12px; letter-spacing: 1.8px; opacity: .86; margin-bottom: 8px;
   font-weight: 600; text-transform: uppercase;
+}
+.hero-live-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: #7BE3B5; margin-right: 8px; vertical-align: 1px;
+  box-shadow: 0 0 0 0 rgba(123, 227, 181, .65);
+  animation: livePulse 2.4s ease-out infinite;
+}
+@keyframes livePulse {
+  0%   { box-shadow: 0 0 0 0 rgba(123, 227, 181, .65); }
+  70%  { box-shadow: 0 0 0 7px rgba(123, 227, 181, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(123, 227, 181, 0); }
 }
 .hero-title { font-size: 30px; font-weight: 700; letter-spacing: .8px; line-height: 1.25; }
 .hero-sub { font-size: 14px; opacity: .92; margin-top: 9px; }
@@ -70,7 +97,22 @@ html, body, [class*="css"] {
 .hero-badge {
   background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .30);
   border-radius: 999px; padding: 5px 14px; font-size: 12px; font-weight: 600;
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px); animation: badgeIn .42s ease both;
+}
+.hero-badge:nth-child(1) { animation-delay: .05s; }
+.hero-badge:nth-child(2) { animation-delay: .11s; }
+.hero-badge:nth-child(3) { animation-delay: .17s; }
+.hero-badge:nth-child(4) { animation-delay: .23s; }
+.hero-badge:nth-child(5) { animation-delay: .29s; }
+@keyframes badgeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* 横幅 SVG 图形：静态矢量插画（避免 SVG 元素 CSS 动画在前端不绘制） */
+.hero-grid { stroke: rgba(255,255,255,.16); stroke-width: 1; }
+@media (max-width: 1120px) {
+  .hero-chart { display: none; }
+  .hero-content { max-width: 100%; }
 }
 
 /* 侧边栏 */
@@ -137,7 +179,10 @@ section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] > div { margin-
   animation: tabPanelInSoft .24s ease both;
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-testid="stTabPanel"], [data-testid="stTabs"] .react-aria-SelectionIndicator {
+  [data-testid="stTabPanel"], [data-testid="stTabs"] .react-aria-SelectionIndicator,
+  .hero-banner, .hero-banner::after, .hero-live-dot, .hero-badge,
+  .block-container div[data-testid="stMetric"],
+  .block-container div[data-testid="stMetric"]::before {
     animation: none !important;
   }
 }
@@ -154,14 +199,25 @@ h3 {
 label[data-testid="stWidgetLabel"] p { font-weight: 600; color: #2C3A52; font-size: 14px; }
 
 /* 指标卡 */
+@keyframes metricIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes metricSheen {
+  0%, 100% { background-position: 0% 50%; }
+  50%      { background-position: 100% 50%; }
+}
 .block-container div[data-testid="stMetric"] {
   background: #FFFFFF; border: 1px solid var(--line); border-radius: 13px;
   padding: 16px 18px; box-shadow: 0 3px 12px rgba(18, 33, 58, .05);
   position: relative; overflow: hidden; transition: transform .18s ease, box-shadow .18s ease;
+  animation: metricIn .38s cubic-bezier(.22, .8, .3, 1) both;
 }
 .block-container div[data-testid="stMetric"]::before {
   content: ""; position: absolute; left: 0; top: 0; right: 0; height: 3px;
-  background: linear-gradient(90deg, var(--brand), #5B9BF0);
+  background: linear-gradient(90deg, var(--brand), #7FB4FF, var(--brand));
+  background-size: 220% 100%;
+  animation: metricSheen 7s ease-in-out infinite;
 }
 .block-container div[data-testid="stMetric"]:hover {
   transform: translateY(-2px); box-shadow: 0 8px 20px rgba(22, 82, 184, .10);
@@ -283,6 +339,54 @@ def calc_score(df):
 def style_bar_colors(values):
     """中国习惯：正值为红，负值为绿。"""
     return ["#C0392B" if v >= 0 else "#27AE60" for v in values]
+
+
+def build_hero_svg(data, year_list):
+    """用全样本逐年平均 ROE 生成横幅右侧的动态矢量缩略图（无外部图片依赖）。"""
+    series = data.groupby("year")["roe"].mean().reindex(year_list).dropna()
+    if len(series) < 2:
+        return ""
+    vals = [float(v) for v in series.values]
+    yrs = [int(y) for y in series.index]
+    lo, hi = min(vals) - 1.0, max(vals) + 1.0
+    span = max(hi - lo, 1e-6)
+    xs = [41 + 56 * i for i in range(len(vals))]
+    heights = [6 + (v - lo) / span * 46 for v in vals]
+    base_y = 98
+    pts = [(x, base_y - h - 3) for x, h in zip(xs, heights)]
+    bars = "".join(
+        f'<rect class="hero-bar" x="{x - 14}" y="{base_y - h:.1f}" width="28" '
+        f'height="{h:.1f}" rx="4" fill="#FFFFFF" fill-opacity=".42" />'
+        for x, h in zip(xs, heights)
+    )
+    dot_parts = []
+    for i, (x, y) in enumerate(pts):
+        cls = ' class="hero-dot"' if i == len(pts) - 1 else ""
+        dot_parts.append(
+            f'<circle{cls} cx="{x}" cy="{y:.1f}" r="3.2" fill="#7BE3B5" '
+            f'stroke="#FFFFFF" stroke-width="1.4" />'
+        )
+    dots = "".join(dot_parts)
+    labels = "".join(
+        f'<text x="{x}" y="116" text-anchor="middle" fill="#FFFFFF" fill-opacity=".78" '
+        f'font-size="9.5" font-family="Microsoft YaHei, sans-serif">{y}</text>'
+        for x, y in zip(xs, yrs)
+    )
+    polyline = " ".join(f"{x},{y:.1f}" for x, y in pts)
+    aria = ", ".join("%d年%.1f%%" % (y, v) for y, v in zip(yrs, vals))
+    return f"""<svg viewBox="0 0 330 126" xmlns="http://www.w3.org/2000/svg" role="img"
+     aria-label="近五年全样本平均 ROE 走势：{aria}">
+  <text x="8" y="14" fill="#FFFFFF" fill-opacity=".90" font-size="10.5" font-weight="600"
+        font-family="Microsoft YaHei, sans-serif">近五年平均 ROE 走势 · {vals[-1]:.1f}%（{yrs[-1]}）</text>
+  <line class="hero-grid" x1="8" y1="42" x2="322" y2="42" />
+  <line class="hero-grid" x1="8" y1="70" x2="322" y2="70" />
+  <line class="hero-grid" x1="8" y1="98" x2="322" y2="98" />
+  {bars}
+  <polyline class="hero-line" points="{polyline}" fill="none" stroke="#FFFFFF"
+            stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+  {dots}
+  {labels}
+</svg>"""
 
 
 # ---------------- 大模型辅助解读：本地校验与 Prompt 组装 ----------------
@@ -482,18 +586,23 @@ if not sel_industries:
 df = df_all[(df_all["industry"].isin(sel_industries)) & (df_all["year"] == sel_year)].copy()
 latest_year = int(df_all["year"].max())
 
+hero_svg = build_hero_svg(df_all, years)
+
 st.markdown(f"""
 <div class="hero-banner">
-  <div class="hero-kicker">SWUFE · 数据分析与可视化课程项目</div>
-  <div class="hero-title">A 股消费行业财务分析看板</div>
-  <div class="hero-sub">规则筛选 · 问题驱动深度分析 · 大模型辅助解读，所有结论可回溯至原始财务数据</div>
-  <div class="hero-badges">
-    <span class="hero-badge">{df_all["name"].nunique()} 家上市公司</span>
-    <span class="hero-badge">{len(df_all):,} 条年度记录</span>
-    <span class="hero-badge">{len(industries)} 个大消费板块</span>
-    <span class="hero-badge">{years[0]}–{years[-1]} 年报</span>
-    <span class="hero-badge">AkShare 真实数据</span>
+  <div class="hero-content">
+    <div class="hero-kicker"><span class="hero-live-dot"></span>SWUFE · 数据分析与可视化课程项目</div>
+    <div class="hero-title">A 股消费行业财务分析看板</div>
+    <div class="hero-sub">规则筛选 · 问题驱动深度分析 · 大模型辅助解读，所有结论可回溯至原始财务数据</div>
+    <div class="hero-badges">
+      <span class="hero-badge">{df_all["name"].nunique()} 家上市公司</span>
+      <span class="hero-badge">{len(df_all):,} 条年度记录</span>
+      <span class="hero-badge">{len(industries)} 个大消费板块</span>
+      <span class="hero-badge">{years[0]}–{years[-1]} 年报</span>
+      <span class="hero-badge">AkShare 真实数据</span>
+    </div>
   </div>
+  <div class="hero-chart">{hero_svg}</div>
 </div>
 """, unsafe_allow_html=True)
 
