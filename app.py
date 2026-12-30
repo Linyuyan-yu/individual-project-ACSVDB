@@ -848,13 +848,6 @@ with tab6:
             language="text",
         )
 
-    if not llm_ready:
-        st.warning(
-            "**当前为无密钥降级模式**：API Key 未配置，智能解读按钮已停用，但本地核实与 Prompt 预览可正常演示。"
-            "启用方式：在 Streamlit Cloud 后台 Settings → Secrets 添加 `LLM_API_KEY = '你的 DeepSeek Key'`"
-            "（可选 `LLM_MODEL = 'deepseek-flash'`），保存后自动重启生效；本地开发写入 `.streamlit/secrets.toml`（已在 .gitignore 中排除）。"
-        )
-
     generate = st.button("生成智能解读", type="primary", disabled=not llm_ready or not prompt, key="llm_generate")
     if generate and prompt and llm_ready:
         try:
