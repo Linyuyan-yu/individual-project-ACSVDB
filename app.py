@@ -1,7 +1,7 @@
 """
 A 股消费行业财务分析可视化看板
 基于开题报告设计：行业对比概览 / 条件筛选选股 / 公司详情分析 / 风险预警提示
-数据来自 AkShare（新浪财经/东方财富公开财务数据），42 家消费行业公司 2021-2025 年报真实数据。
+数据来自 AkShare（东方财富公开财务数据），大消费行业公司 2021-2025 年报真实数据。
 含四个展示模块 + 一个深度分析模块（问题驱动，自动生成结论）。
 """
 import os
@@ -39,7 +39,6 @@ METRICS = {
     "营业收入增速 (%)": "revenue_growth",
     "净利润增速 (%)": "profit_growth",
     "资产负债率 (%)": "debt_ratio",
-    "流动比率": "current_ratio",
     "经营现金流/净利润": "cashflow_to_profit",
 }
 
@@ -47,9 +46,12 @@ POSITIVE_COLS = ["roe", "gross_margin", "net_margin", "revenue_growth", "profit_
 NEGATIVE_COLS = ["debt_ratio"]
 
 INDUSTRY_COLORS = {
-    "白酒": "#C0392B", "食品饮料": "#2E86DE", "家用电器": "#27AE60",
-    "美容护理": "#9B59B6", "商贸零售": "#E67E22",
+    "食品饮料": "#C0392B", "家用电器": "#2E86DE", "美容护理": "#9B59B6",
+    "商贸零售": "#E67E22", "纺织服饰": "#16A085", "农林牧渔": "#27AE60",
+    "社会服务": "#8E44AD", "文化传媒": "#D35400", "轻工家居": "#2980B9",
+    "医药生物": "#1ABC9C", "汽车消费": "#7F8C8D", "消费电子": "#F39C12",
 }
+FALLBACK_COLORS = ["#3498DB", "#E74C3C", "#2ECC71", "#F1C40F", "#9B59B6", "#1ABC9C"]
 
 
 @st.cache_data(show_spinner=False)
@@ -98,7 +100,7 @@ with st.sidebar:
     sel_industries = st.multiselect("细分行业", industries, default=industries)
     sel_year = st.selectbox("数据年份", years[::-1], index=0)
     st.divider()
-    st.caption("说明：本看板为课程项目，财务数据来自 AkShare 公开接口，覆盖 42 家消费行业公司 2021–2025 年报。")
+    st.caption("说明：本看板为课程项目，财务数据来自 AkShare 公开接口，覆盖大消费行业公司 2021–2025 年报。")
     st.caption(f"数据规模：{df_all['name'].nunique()} 家公司 × {len(years)} 年")
 
 if not sel_industries:
@@ -109,7 +111,7 @@ df = df_all[(df_all["industry"].isin(sel_industries)) & (df_all["year"] == sel_y
 latest_year = int(df_all["year"].max())
 
 st.title("📊 A 股消费行业财务分析看板")
-st.markdown('<div class="caption-note">📡 数据来源：AkShare（新浪财经 / 东方财富公开财务数据），42 家消费行业上市公司 2021–2025 年报真实数据。投资有风险，本工具仅供分析演示，不构成投资建议。</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="caption-note">📡 数据来源：AkShare（东方财富公开财务数据），{df_all["name"].nunique()} 家大消费行业上市公司 2021–2025 年报真实数据。投资有风险，本工具仅供分析演示，不构成投资建议。</div>', unsafe_allow_html=True)
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("覆盖公司", f"{df['name'].nunique()} 家")
@@ -181,16 +183,18 @@ with tab2:
 
     st.metric("符合条件公司数", f"{len(result)} 家")
     if not result.empty:
+        chart_df = result.head(50)
         fig = go.Figure(go.Bar(
-            x=result["综合得分"], y=result["name"], orientation="h",
-            marker_color="#C0392B", text=result["综合得分"], textposition="outside",
+            x=chart_df["综合得分"], y=chart_df["name"], orientation="h",
+            marker_color="#C0392B", text=chart_df["综合得分"], textposition="outside",
             hovertemplate="%{y}<br>综合得分: %{x:.1f}<extra></extra>",
         ))
         fig.update_layout(
-            height=max(320, len(result) * 28),
+            height=max(320, len(chart_df) * 26),
             yaxis=dict(autorange="reversed"), xaxis=dict(range=[0, 105], title="综合得分"),
             margin=dict(l=10, r=40, t=20, b=10), plot_bgcolor="white",
         )
+        st.caption("下图展示综合得分前 50 名，完整名单见下方明细表。")
         st.plotly_chart(fig, width="stretch")
         with st.expander("查看筛选结果明细", expanded=True):
             cols = ["name", "industry", "roe", "gross_margin", "net_margin", "revenue_growth", "debt_ratio", "cashflow_to_profit", "综合得分"]
@@ -201,7 +205,11 @@ with tab2:
 # ---------------- 模块三：公司详情分析 ----------------
 with tab3:
     st.subheader("公司详情分析")
-    company = st.selectbox("选择公司", sorted(df_all["name"].unique()), key="detail_company")
+    company_options = sorted(df_all["name"].unique())
+    default_company = "贵州茅台" if "贵州茅台" in company_options else company_options[0]
+    if st.session_state.get("detail_company") not in company_options:
+        st.session_state["detail_company"] = default_company
+    company = st.selectbox("选择公司", company_options, key="detail_company")
     sub = df_all[df_all["name"] == company].sort_values("year")
     if sub.empty:
         st.warning("未找到该公司数据。")
@@ -265,18 +273,24 @@ with tab4:
     st.caption("自动扫描以下信号：应收账款增速远超营收增速、存货异常增加、经营现金流连续两年为负、资产负债率偏高")
 
     def scan_risks(frame):
-        latest = frame[frame["year"] == frame["year"].max()]
+        latest_year = frame["year"].max()
+        latest = frame[frame["year"] == latest_year].copy()
+        # 向量化判断「最近两年经营现金流连续为负」，避免逐公司全表扫描
+        cash = frame.pivot_table(index="name", columns="year", values="operating_cashflow")
+        yrs = sorted(cash.columns)
+        neg_streak = set()
+        if len(yrs) >= 2:
+            neg_streak = set(cash.index[(cash[yrs[-1]] < 0) & (cash[yrs[-2]] < 0)])
         alerts = []
         for _, row in latest.iterrows():
             flags = []
-            if row["ar_growth_gap"] > 15:
+            if pd.notna(row["ar_growth_gap"]) and row["ar_growth_gap"] > 15:
                 flags.append("应收账款异常")
-            if row["inventory_growth_gap"] > 15:
+            if pd.notna(row["inventory_growth_gap"]) and row["inventory_growth_gap"] > 15:
                 flags.append("存货异常增加")
-            if row["debt_ratio"] > 70:
+            if pd.notna(row["debt_ratio"]) and row["debt_ratio"] > 70:
                 flags.append("资产负债率偏高")
-            hist = frame[frame["name"] == row["name"]].sort_values("year")
-            if len(hist) >= 2 and (hist.tail(2)["operating_cashflow"] < 0).all():
+            if row["name"] in neg_streak:
                 flags.append("经营现金流连续为负")
             if flags:
                 alerts.append({
@@ -327,14 +341,13 @@ with tab5:
             roe_med = q1d["roe"].median()
             cfp_med = q1d["cashflow_to_profit"].median()
             fig = go.Figure()
-            for ind, color in INDUSTRY_COLORS.items():
+            for idx, ind in enumerate(sorted(q1d["industry"].unique())):
                 sub = q1d[q1d["industry"] == ind]
-                if sub.empty:
-                    continue
+                color = INDUSTRY_COLORS.get(ind, FALLBACK_COLORS[idx % len(FALLBACK_COLORS)])
                 fig.add_trace(go.Scatter(
                     x=sub["roe"], y=sub["cashflow_to_profit"], mode="markers",
-                    name=ind, marker=dict(size=11, color=color, opacity=0.8,
-                                          line=dict(width=1, color="white")),
+                    name=ind, marker=dict(size=8, color=color, opacity=0.65,
+                                          line=dict(width=0.6, color="white")),
                     text=sub["name"], hovertemplate="%{text}<br>ROE: %{x:.1f}%<br>现金含量: %{y:.2f}<extra></extra>",
                 ))
             fig.add_vline(x=roe_med, line_dash="dash", line_color="#999")
@@ -395,12 +408,14 @@ with tab5:
         )
         q2d = da.dropna(subset=["revenue_growth", "ar_growth_gap"]).copy()
         if not q2d.empty:
+            # 样本较大时仅绘制风险最高的前 40 家，结论仍基于全部样本
+            plot_q2 = q2d.sort_values("ar_growth_gap", ascending=False).head(40)
             fig = go.Figure()
             colors = ["#C0392B" if v > 15 else "#27AE60" if v < -15 else "#95A5A6"
-                      for v in q2d["ar_growth_gap"]]
+                      for v in plot_q2["ar_growth_gap"]]
             fig.add_trace(go.Bar(
-                x=q2d["name"], y=q2d["ar_growth_gap"], marker_color=colors,
-                text=q2d["ar_growth_gap"].round(1), textposition="outside",
+                x=plot_q2["name"], y=plot_q2["ar_growth_gap"], marker_color=colors,
+                text=plot_q2["ar_growth_gap"].round(1), textposition="outside",
                 hovertemplate="%{x}<br>应收增速差: %{y:.1f}pp<extra></extra>",
             ))
             fig.add_hline(y=15, line_dash="dash", line_color="#C0392B",
@@ -411,6 +426,7 @@ with tab5:
                 height=440, xaxis_title="", yaxis_title="应收增速 − 营收增速 (pp)",
                 xaxis_tickangle=-45, plot_bgcolor="white",
             )
+            st.caption("图示为应收增速差最高的前 40 家公司，结论统计覆盖全部样本。")
             st.plotly_chart(fig, width="stretch")
 
             suspect = q2d[q2d["ar_growth_gap"] > 15].sort_values("ar_growth_gap", ascending=False)
@@ -437,7 +453,7 @@ with tab5:
 
     # ===== Q3：行业结构 —— 哪个赛道赚钱质量最高？ =====
     with q3:
-        st.subheader("Q3｜五大消费赛道，谁的赚钱质量最高？")
+        st.subheader("Q3｜各大消费赛道，谁的赚钱质量最高？")
         st.markdown(
             "**问题**：不同消费赛道的财务特征差异有多大？**方法**：对每个行业计算"
             "盈利质量（ROE、毛利率、净利率）、成长性（营收/净利润增速）、稳健性（资产负债率、现金流质量）"
@@ -465,16 +481,16 @@ with tab5:
             return t.sort_values("综合得分", ascending=False)
 
         ind_tbl = build_industry_table(da)
-        # 雷达图对比各维度
+        # 雷达图对比综合得分前 8 个赛道，避免多板块重叠
         fig = go.Figure()
         dims = ["盈利质量", "成长性", "稳健性"]
-        for ind in ind_tbl.index:
+        for ind in ind_tbl.head(8).index:
             vals = [ind_tbl.loc[ind, d] for d in dims]
             fig.add_trace(go.Scatterpolar(
                 r=vals + [vals[0]], theta=dims + [dims[0]],
                 fill="toself", name=ind,
                 line=dict(color=INDUSTRY_COLORS.get(ind, "#888"), width=2),
-                opacity=0.6,
+                opacity=0.4,
             ))
         fig.update_layout(
             polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
