@@ -32,7 +32,7 @@
 
 密钥不写入代码、不进入公开仓库，通过环境变量或 Streamlit Secrets 注入：
 
-- **Streamlit Cloud**：在应用后台 `Settings → Secrets` 添加 `LLM_API_KEY = '你的 DeepSeek Key'`（可选 `LLM_MODEL = 'deepseek-flash'`、`LLM_BASE_URL = 'https://api.deepseek.com'`），保存后自动重启生效。
+- **Streamlit Cloud**：在应用后台 `Settings → Secrets` 添加 `LLM_API_KEY = '你的 DeepSeek Key'`（可选 `LLM_MODEL = 'deepseek-chat'`、`LLM_BASE_URL = 'https://api.deepseek.com'`），保存后自动重启生效。
 - **本地运行**：在项目根目录新建 `.streamlit/secrets.toml` 写入相同内容（该文件已在 `.gitignore` 中排除），或设置系统环境变量 `LLM_API_KEY`。
 
 未配置密钥时应用自动进入**降级模式**：智能解读按钮停用，但本地核实表格与 Prompt 预览可正常演示，不影响其余八个模块。
