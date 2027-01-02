@@ -532,7 +532,7 @@ def get_llm_config():
     """从 Streamlit Cloud Secrets 或环境变量读取大模型配置，绝不在代码中硬编码密钥。"""
     cfg = {
         "key": "",
-        "model": "deepseek-flash",
+        "model": "deepseek-chat",
         "base_url": "https://api.deepseek.com",
     }
     try:
@@ -751,7 +751,7 @@ c1.metric("覆盖公司", f"{df['name'].nunique()} 家")
 c2.metric("细分行业", f"{len(sel_industries)} 个")
 c3.metric("数据年份", f"{sel_year} 年")
 avg_roe = df["roe"].mean()
-c4.metric("平均 ROE", f"{avg_roe:.1f}%", delta=f"{avg_roe - 10:.1f}pp", delta_color="normal")
+c4.metric("平均 ROE", f"{avg_roe:.1f}%", delta=f"相对 10% 参照线 {avg_roe - 10:+.1f}pp", delta_color="off")
 
 tab1, tab2, tab3, tab4, tab5, tab7, tab8, tab9, tab6 = st.tabs([
     "📈 行业对比概览", "🔍 条件筛选选股", "🏢 公司详情分析",
@@ -1004,7 +1004,7 @@ with tab5:
             paper = q1d[(q1d["roe"] > roe_med) & (q1d["cashflow_to_profit"] < 1.0)]
             paper = paper.sort_values("cashflow_to_profit")
             st.markdown("##### 📌 自动结论")
-            st.caption("判定标准：ROE 高于行业中位数，且经营现金流/净利润 < 1（利润未完全转化为现金）。")
+            st.caption("判定标准：ROE 高于当年全样本中位数，且经营现金流/净利润 < 1（利润未完全转化为现金）。")
             if len(paper) == 0:
                 st.success(
                     f"在 {da_year} 年的 {len(q1d)} 家公司中，未发现明显的高 ROE 低现金含量背离现象——"
@@ -1223,7 +1223,7 @@ with tab5:
                     verdict = (f"高风险组次年 ROE 下滑比例比低风险组**高 {diff:.1f} 个百分点**，"
                                "说明这些财务信号**具有一定预警价值**——被标记的公司后续盈利确实更容易变差。")
                 else:
-                    verdict = (f"高风险组次年 ROE 下滑比例仅比低风险组高 {diff:.1f} 个百分点，"
+                    verdict = (f"高风险组次年 ROE 下滑比例比低风险组**低 {abs(diff):.1f} 个百分点**，"
                                "样本内信号区分度有限，可能与观察期较短或行业周期有关，需更长时间序列验证。")
                 st.info(
                     f"**信号有效性检验结论**（基于 {len(ev)} 个「公司-年度」样本）："
@@ -1249,6 +1249,15 @@ with tab7:
     )
 
     div, ar, inv, debt, cash = R["div"], R["ar"], R["inv"], R["debt"], R["cash"]
+    sig = R["sig"]
+    s0, s_top = sig.iloc[0], sig.iloc[-1]
+    ind_all = R["ind"]
+    col0, col1 = f"{R['y0']}中位数", f"{R['y1']}中位数"
+    n_down = int((ind_all["五年变化"] < 0).sum())
+    worst3 = "、".join(ind_all.nsmallest(3, "五年变化")["板块"].tolist())
+    best_ind = ind_all.iloc[0]  # R['ind'] 按五年变化降序，首行即修复最强板块
+    up_inds = ind_all[ind_all["五年变化"] > 0].sort_values("五年变化", ascending=False)
+    extra_up = f"，{up_inds.iloc[1]['板块']} {up_inds.iloc[1]['五年变化']:+.1f}pp" if len(up_inds) >= 2 else ""
     cards = [
         ("warn", "规律 01", "盈利背离是最强的「见顶回落」信号",
          "判据：ROE 高于当年中位数 且 经营现金流/净利润 < 1",
@@ -1257,9 +1266,9 @@ with tab7:
          f"命中 {div['n']} 个公司—年度样本；高 ROE 但现金未到手的盈利，次年更难维持。"),
         ("warn", "规律 02", "预警信号叠加越多，次年 ROE 回落越明显",
          "判据：统计同时命中「盈利背离 / 应收增速差>15pp / 存货增速差>15pp / 负债率>70%」的个数",
-         "信号数 0 → 3 个时，次年 ROE 变动中位数由 <b>-0.41pp</b> 单调走低至 <b>-2.82pp</b>，"
-         "下滑比例由 55% 升至 <b>66%</b>，次年现金含量中位数由 1.61 降至 1.29。",
-         "呈单调梯度，具备组合预警价值；3 信号组样本 79 个，4 信号组仅 2 个故不纳入。"
+         f"信号数 {int(s0['n_sig'])} → {int(s_top['n_sig'])} 个时，次年 ROE 变动中位数由 <b>{s0['roe_delta']:.2f}pp</b> 单调走低至 <b>{s_top['roe_delta']:.2f}pp</b>，"
+         f"下滑比例由 {s0['roe_down']:.0f}% 升至 <b>{s_top['roe_down']:.0f}%</b>，次年现金含量中位数由 {s0['cf_next']:.2f} 降至 {s_top['cf_next']:.2f}。",
+         f"呈单调梯度，具备组合预警价值；{int(s_top['n_sig'])} 信号组样本 {int(s_top['n'])} 个，样本更少的高信号组不足 30 个故不纳入图表。"
          "口径差异：本组以「盈利背离」替代深度分析 Q4 的「经营现金流为负」，故结论与 Q4 的四信号组合检验不同，两者互为补充。"),
         ("warn", "规律 03", "高杠杆对应的是「低盈利 + 慢增长」，而非高回报",
          "判据：资产负债率 > 70%",
@@ -1279,10 +1288,10 @@ with tab7:
          f"净利率 {inv['nm_next']:.2f}%（其余 {inv['nm_next_rest']:.2f}%）；"
          f"应收高增组次年 ROE {ar['roe_next']:.2f}% vs {ar['roe_next_rest']:.2f}%，净利率几乎无差。",
          f"存货高增 {inv['n']} 个、应收高增 {ar['n']} 个样本；单一应收信号区分度有限，应与盈利背离组合使用。"),
-        ("", "规律 06", "消费行业整体盈利中枢下移，社会服务是唯一明显修复板块",
+        ("", "规律 06", f"消费行业整体盈利中枢下移，{best_ind['板块']}是唯一明显修复板块",
          f"判据：12 板块 ROE 中位数，{R['y0']} 年 vs {R['y1']} 年",
-         "12 个板块中 <b>10 个</b>五年 ROE 中位数下滑，轻工家居、医药生物、美容护理降幅居前；"
-         "社会服务由 0.7% 升至 <b>5.9%</b>（+5.2pp），汽车消费 +1.5pp。",
+         f"12 个板块中 <b>{n_down} 个</b>五年 ROE 中位数下滑，{worst3}降幅居前；"
+         f"{best_ind['板块']}由 {best_ind[col0]:.1f}% 升至 <b>{best_ind[col1]:.1f}%</b>（{best_ind['五年变化']:+.1f}pp）{extra_up}。",
          "反映的是样本内中位数变化，受行业周期与成分结构共同影响，不代表全市场行业排名。"),
     ]
     html_cards = "".join(
@@ -1335,10 +1344,10 @@ with tab7:
 
     st.markdown(
         '<div class="rule-boundary"><b>关于「预警对股票价格的影响」的边界说明：</b>'
-        '本样本库仅含年报财务指标，不包含股价、市值或收益率字段，因此本节只检验预警信号对'
-        '<b>公司次年财务基本面</b>的影响，不推导股价涨跌方向，也不构成投资建议。'
-        '若要研究预警与股价的关系，需额外接入行情数据、按年报实际披露日对齐并计算事件窗口超额收益，'
-        '这已超出「不做股价预测、不做实时行情」的项目边界，可作为后续扩展课题。</div>',
+        '本页只检验预警信号对<b>公司次年财务基本面</b>的影响，不在此处推导股价涨跌方向，也不构成投资建议。'
+        '应用已在「🧪 因子分析」「📊 多因子策略」接入 AkShare 腾讯后复权行情，'
+        '按「t 年年报披露后于 t+1 年 4 月末买入、持有至 t+2 年 4 月末」口径评估基本面因子与真实持有期收益的关系；'
+        '若要进一步检验预警事件本身在事件窗口内的超额收益，需按年报实际披露日做事件研究，可作为后续扩展课题。</div>',
         unsafe_allow_html=True,
     )
 
