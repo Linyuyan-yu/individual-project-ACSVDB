@@ -1,9 +1,9 @@
 """
 A 股消费行业财务分析可视化看板
 基于开题报告设计：行业对比概览 / 条件筛选选股 / 公司详情分析 / 风险预警提示
-数据来自 AkShare（东方财富公开财务数据），大消费行业公司 2021-2025 年报真实数据。
-含四个展示模块、一个深度分析模块（问题驱动，自动生成结论），
-以及一个大模型辅助解读模块（本地核实指标后调用 DeepSeek 生成可溯源结论）。
+数据来自 AkShare（东方财富公开财务数据、腾讯后复权行情），大消费行业公司 2021-2025 年报真实数据。
+含四个展示模块、深度分析模块（问题驱动，自动生成结论）、规律总结、
+因子分析与多因子策略评估（基本面代理 + 真实行情双轨），以及大模型辅助解读模块。
 """
 import os
 import re
@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+
+import factor_modules as fm
 
 st.set_page_config(
     page_title="消费行业财务分析看板",
@@ -297,6 +299,33 @@ hr { border: none; border-top: 1px solid var(--line); margin: 1.8rem 0 1.2rem; }
   font-size: 13px; color: #2C3A52; line-height: 1.7;
 }
 @media (max-width: 900px) { .rules-grid { grid-template-columns: 1fr; } }
+/* 因子与策略模块 */
+.factor-banner {
+  background: linear-gradient(120deg, #EAF1FC 0%, #F6F9FF 60%, #E9F6F2 100%);
+  border: 1px solid #C9DCF7; border-radius: 12px;
+  padding: 14px 18px; margin: 8px 0 16px; color: #2C3A52; font-size: 13px; line-height: 1.7;
+}
+.factor-banner b { color: var(--brand); }
+.factor-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+.factor-step {
+  background: #FFFFFF; border: 1px solid #D6E4F7; border-radius: 7px;
+  padding: 5px 10px; font-size: 12px; color: #3B4C66;
+}
+.factor-step em { font-style: normal; color: var(--brand); font-weight: 700; margin-right: 5px; }
+.strategy-kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0 18px; }
+.strategy-kpi {
+  background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 16px; box-shadow: 0 3px 12px rgba(18, 33, 58, .05);
+  border-top: 3px solid var(--brand);
+}
+.strategy-kpi.up { border-top-color: #C0392B; }
+.strategy-kpi.down { border-top-color: #1E9E63; }
+.strategy-kpi .k-label { font-size: 12px; color: var(--muted); }
+.strategy-kpi .k-val { font-size: 23px; font-weight: 700; color: var(--ink); margin-top: 4px; line-height: 1.2; }
+.strategy-kpi.up .k-val { color: #C0392B; }
+.strategy-kpi.down .k-val { color: #167A4B; }
+.strategy-kpi .k-sub { font-size: 11.5px; color: #8B97A8; margin-top: 5px; }
+@media (max-width: 900px) { .strategy-kpi-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 """, unsafe_allow_html=True)
 
@@ -317,6 +346,7 @@ pio.templates["consumer_theme"] = go.layout.Template(
 pio.templates.default = "consumer_theme"
 
 DATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "financial_data.csv")
+PRICE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "price_returns.csv")
 
 METRICS = {
     "净资产收益率 ROE (%)": "roe",
@@ -347,6 +377,15 @@ def load_data(path, mtime):
     df = pd.read_csv(path)
     df["year"] = df["year"].astype(int)
     return df
+
+
+@st.cache_data(show_spinner=False)
+def load_price_returns(path, mtime):
+    if not os.path.exists(path):
+        return None
+    p = pd.read_csv(path)
+    p["code"] = p["code"].astype(str).str.zfill(6)
+    return p
 
 
 def calc_score(df):
@@ -662,6 +701,12 @@ if df_all is None:
     st.error(f"未找到数据文件：{DATA_PATH}，请先运行 data/generate_data.py 或放入真实数据。")
     st.stop()
 
+price_df = load_price_returns(
+    PRICE_PATH,
+    os.path.getmtime(PRICE_PATH) if os.path.exists(PRICE_PATH) else 0,
+)
+panel = fm.build_factor_panel(df_all, price_df)
+
 years = sorted(df_all["year"].unique())
 industries = sorted(df_all["industry"].unique())
 
@@ -670,7 +715,8 @@ with st.sidebar:
     sel_industries = st.multiselect("细分行业", industries, default=industries)
     sel_year = st.selectbox("数据年份", years[::-1], index=0)
     st.divider()
-    st.caption("说明：本看板为课程项目，财务数据来自 AkShare 公开接口，覆盖大消费行业公司 2021–2025 年报。")
+    st.caption("说明：本看板为课程项目，财务数据来自 AkShare 公开接口，覆盖大消费行业公司 2021–2025 年报；"
+               "因子与策略模块另接后复权行情做披露后持有期评估。")
     st.caption(f"数据规模：{df_all['name'].nunique()} 家公司 × {len(years)} 年")
 
 if not sel_industries:
@@ -687,7 +733,7 @@ st.markdown(f"""
   <div class="hero-content">
     <div class="hero-kicker"><span class="hero-live-dot"></span>SWUFE · 数据分析与可视化课程项目</div>
     <div class="hero-title">A 股消费行业财务分析看板</div>
-    <div class="hero-sub">规则筛选 · 问题驱动深度分析 · 大模型辅助解读，所有结论可回溯至原始财务数据</div>
+    <div class="hero-sub">规则筛选 · 问题驱动深度分析 · 因子检验与多因子策略 · 大模型辅助解读，所有结论可回溯至原始数据</div>
     <div class="hero-badges">
       <span class="hero-badge">{df_all["name"].nunique()} 家上市公司</span>
       <span class="hero-badge">{len(df_all):,} 条年度记录</span>
@@ -707,9 +753,10 @@ c3.metric("数据年份", f"{sel_year} 年")
 avg_roe = df["roe"].mean()
 c4.metric("平均 ROE", f"{avg_roe:.1f}%", delta=f"{avg_roe - 10:.1f}pp", delta_color="normal")
 
-tab1, tab2, tab3, tab4, tab5, tab7, tab6 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab7, tab8, tab9, tab6 = st.tabs([
     "📈 行业对比概览", "🔍 条件筛选选股", "🏢 公司详情分析",
-    "⚠️ 风险预警提示", "🔬 深度分析", "📌 规律总结", "🤖 智能解读",
+    "⚠️ 风险预警提示", "🔬 深度分析", "📌 规律总结",
+    "🧪 因子分析", "📊 多因子策略", "🤖 智能解读",
 ])
 
 # ---------------- 模块一：行业对比概览 ----------------
@@ -1295,6 +1342,312 @@ with tab7:
         unsafe_allow_html=True,
     )
 
+# ---------------- 模块八：因子分析 ----------------
+with tab8:
+    st.subheader("🧪 因子分析：哪些基本面指标真正有效？")
+    st.markdown(
+        '<div class="factor-banner">'
+        '<b>研究设计：</b>以 1000 家消费股 2021–2025 年报面板为基础，检验「t 年财务因子」对「t+1 年结果」的解释力。'
+        '所有因子先按当年全样本做 1%/99% 分位去极值、z-score 标准化，再按方向统一为「越大越优」，可选剔除板块均值实现行业中性化。'
+        '<div class="factor-steps">'
+        '<span class="factor-step"><em>①</em>去极值 Winsorize</span>'
+        '<span class="factor-step"><em>②</em>标准化 Z-Score</span>'
+        '<span class="factor-step"><em>③</em>行业中性化</span>'
+        '<span class="factor-step"><em>④</em>Spearman Rank IC</span>'
+        '<span class="factor-step"><em>⑤</em>ICIR 与五分层单调性</span>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    ret_cov = (panel.groupby("year")["ret"].apply(lambda s: s.notna().mean() * 100).dropna()
+               if "ret" in panel else pd.Series(dtype=float))
+    ret_years = [int(y) for y, v in ret_cov.items() if v >= 30]
+    cov_by_year = ret_cov.to_dict()
+    has_ret = price_df is not None and len(ret_years) >= 2
+
+    target_options = ["基本面代理｜次年 ROE 变化（pp）", "基本面代理｜次年 ROE 水平（%）"]
+    if has_ret:
+        target_options.append("真实行情｜披露后持有期收益（%）")
+    fa_target = {
+        target_options[0]: "fund_delta",
+        target_options[1]: "fund_level",
+    }
+    if has_ret:
+        fa_target[target_options[2]] = "ret"
+    fa_target_mode = st.radio("检验目标（双轨口径）", target_options, horizontal=True, key="fa_target")
+    fa_target = fa_target[fa_target_mode]
+    is_ret = fa_target == "ret"
+
+    max_test_year = max(ret_years) if is_ret else int(panel["year"].max()) - 1
+    fa_neutral = st.checkbox("行业内中性化（剔除 12 板块均值差异）", value=True, key="fa_neutral")
+    fa_years = st.slider("检验因子年份区间", 2021, max(2021, max_test_year), (2021, max(2021, max_test_year)), key="fa_years")
+    sel_years = list(range(fa_years[0], fa_years[1] + 1))
+
+    if is_ret:
+        st.caption(
+            "行情口径：t 年年报最晚于 t+1 年 4 月 30 日披露，故在 t+1 年 4 月末按后复权收盘价买入、"
+            "持有至 t+2 年 4 月末卖出，避免前视偏差。年度收益样本覆盖率："
+            + "、".join(f"{y} 年 {cov_by_year.get(y, 0):.0f}%" for y in sorted(cov_by_year))
+        )
+    else:
+        st.caption("基本面代理口径：检验因子对次年盈利改善的解释力，不依赖股价数据；结果不等于股价收益。")
+
+    fa_out, fa_z, _ = fm.preprocess(panel, list(fm.FACTOR_SPECS.keys()), neutral=fa_neutral)
+    ic_df, ic_yearly = fm.ic_table(fa_out, fa_z, fa_target, sel_years)
+
+    if ic_df.empty:
+        st.warning("当前年份区间无足够配对样本，请放宽年份或切换目标口径。")
+    else:
+        best = ic_df.iloc[0]
+        n_valid_f = int((ic_df["Rank IC"].abs() >= 0.03).sum())
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("最强预测因子", best["因子"], delta=f"Rank IC {best['Rank IC']:.3f}")
+        k2.metric("有效因子数（|IC|≥0.03）", f"{n_valid_f} / {len(ic_df)}")
+        k3.metric("检验样本量", f"{int(ic_df['有效样本'].max()):,}")
+        k4.metric("ICIR（最强因子）", f"{best['ICIR']:.2f}" if pd.notna(best["ICIR"]) else "—")
+
+        c_ic, c_heat = st.columns([1.05, 1])
+        with c_ic:
+            st.markdown("##### 单因子 Rank IC 排序（红正绿负）")
+            fig = go.Figure(go.Bar(
+                x=ic_df["Rank IC"], y=ic_df["因子"], orientation="h",
+                marker_color=style_bar_colors(ic_df["Rank IC"].fillna(0).values),
+                text=[f"{v:+.3f}" if pd.notna(v) else "—" for v in ic_df["Rank IC"]],
+                textposition="outside",
+                hovertemplate="%{y}<br>Rank IC: %{x:.3f}<extra></extra>",
+            ))
+            fig.add_vline(x=0, line_color="#8B97A8", line_width=1)
+            fig.update_layout(
+                height=max(360, len(ic_df) * 38), margin=dict(l=10, r=55, t=18, b=24),
+                xaxis_title="Spearman Rank IC", yaxis=dict(autorange="reversed"),
+            )
+            st.plotly_chart(fig, width="stretch")
+
+        with c_heat:
+            st.markdown("##### 逐年 Rank IC 稳定性")
+            if not ic_yearly.empty:
+                hm = ic_yearly.reindex(ic_df["因子"].values).dropna(how="all")
+                hm.columns = [f"{int(c)}年" for c in hm.columns]
+                fig_h = go.Figure(go.Heatmap(
+                    z=hm.values, x=list(hm.columns), y=list(hm.index),
+                    colorscale=[[0, "#27AE60"], [0.5, "#F7FAFD"], [1, "#C0392B"]],
+                    zmid=0, zmin=-0.15, zmax=0.15,
+                    text=[[f"{v:+.3f}" if pd.notna(v) else "" for v in row] for row in hm.values],
+                    texttemplate="%{text}", textfont=dict(size=11),
+                    colorbar=dict(title="Rank IC", thickness=12),
+                ))
+                fig_h.update_layout(height=max(360, len(ic_df) * 38), margin=dict(l=10, r=10, t=18, b=24))
+                st.plotly_chart(fig_h, width="stretch")
+            else:
+                st.info("暂无逐年 IC 数据。")
+
+        st.markdown("##### 因子有效性明细")
+        show_ic = ic_df.copy()
+        if is_ret:
+            for col in ["Top-Bottom差"]:
+                show_ic[col] = show_ic[col] * 100
+            show_ic = show_ic.rename(columns={"Top-Bottom差": "Top-Bottom差(pp)"})
+        st.dataframe(show_ic, width="stretch", hide_index=True)
+
+        c_layer, c_corr = st.columns([1, 1])
+        with c_layer:
+            pick_label = st.selectbox("查看单因子五分层单调性", ic_df["因子"].tolist(), key="fa_pick_factor")
+            pick_key = [k for k, v in fm.FACTOR_SPECS.items() if v[2] == pick_label][0]
+            lp = fm.layer_profile(fa_out, fa_z[pick_key], fa_target, 5)
+            if not lp.empty:
+                vals = lp["目标均值"].values * (100 if is_ret else 1)
+                fig_l = go.Figure(go.Bar(
+                    x=lp["分层"], y=vals,
+                    marker_color=["#C0392B" if v >= 0 else "#27AE60" for v in vals],
+                    text=[f"{v:+.2f}" for v in vals], textposition="outside",
+                ))
+                unit = "持有期收益(%)" if is_ret else ("次年 ROE 变化(pp)" if fa_target == "fund_delta" else "次年 ROE(%)")
+                fig_l.update_layout(height=330, yaxis_title=unit, margin=dict(l=10, r=10, t=20, b=40))
+                st.plotly_chart(fig_l, width="stretch")
+                st.caption(f"第 1 层为因子值最低组，第 5 层为最高组；样本数：" +
+                           " / ".join(f"{int(n)}" for n in lp["样本数"].values))
+
+        with c_corr:
+            st.markdown("##### 因子相关性（Spearman）")
+            cm = fm.factor_corr(fa_out, fa_z)
+            if not cm.empty:
+                fig_c = go.Figure(go.Heatmap(
+                    z=cm.values, x=list(cm.columns), y=list(cm.index),
+                    colorscale="Blues", zmin=-1, zmax=1,
+                    text=[[f"{v:.2f}" for v in row] for row in cm.values],
+                    texttemplate="%{text}", textfont=dict(size=10),
+                    colorbar=dict(thickness=12),
+                ))
+                fig_c.update_layout(height=400, margin=dict(l=10, r=10, t=14, b=10))
+                st.plotly_chart(fig_c, width="stretch")
+
+        top3 = ic_df.head(3)
+        st.info(
+            "**自动解读**：在「" + fa_target_mode + "」口径下，"
+            + "、".join(f"**{r['因子']}**（Rank IC {r['Rank IC']:+.3f}）" for _, r in top3.iterrows())
+            + " 位列前三。通常 |IC| > 0.03 视为具备一定解释力，ICIR 衡量跨年稳定性；"
+            "若分层均值未呈现单调递增，说明因子与结果可能非线性或受行业周期影响。"
+            "本检验为单因子样本内统计，未做样本外滚动验证，不构成投资建议。"
+        )
+
+# ---------------- 模块九：多因子策略 ----------------
+with tab9:
+    st.subheader("📊 多因子策略：组合构建与评估")
+    st.markdown(
+        '<div class="factor-banner">'
+        '<b>策略逻辑：</b>将多个已验证方向的基本面因子标准化后加权合成为综合分，'
+        '每年按 t 年财报重新排序调仓，等权持有综合分最高的 Top-N 组合，'
+        '与「当年全样本等权基准」和 Bottom-N 组合对照，评估是否稳定跑赢基准。'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    ms_target_options = target_options
+    ms_target_map = {
+        target_options[0]: "fund_delta",
+        target_options[1]: "fund_level",
+    }
+    if has_ret:
+        ms_target_map[target_options[2]] = "ret"
+    ms_target_mode = st.radio("评估目标（双轨口径）", target_options, horizontal=True, key="ms_target")
+    ms_target = ms_target_map[ms_target_mode]
+    ms_is_ret = ms_target == "ret"
+    ms_max_year = max(ret_years) if ms_is_ret else int(panel["year"].max()) - 1
+    ms_neutral = st.checkbox("行业内中性化", value=True, key="ms_neutral")
+    ms_years = st.slider("回测/检验年份区间", 2021, max(2021, ms_max_year), (2021, max(2021, ms_max_year)), key="ms_years")
+    ms_sel_years = list(range(ms_years[0], ms_years[1] + 1))
+
+    fac_labels = [v[2] for v in fm.FACTOR_SPECS.values()]
+    fac_label_to_key = {v[2]: k for k, v in fm.FACTOR_SPECS.items()}
+    default_fac = ["ROE", "毛利率", "现金含量", "低杠杆", "应收克制"]
+    picked_labels = st.multiselect(
+        "选择纳入模型的因子", fac_labels, default=default_fac, key="ms_factors",
+        help="各因子的方向已在引擎中统一为「越大越优」，反向指标（低杠杆、应收克制、存货克制）已自动取反。",
+    )
+    w_mode = st.radio("权重方式", ["按 Rank IC 加权", "等权"], horizontal=True, key="ms_weight")
+    top_n = st.slider("组合持股数 Top-N", 10, 100, 20, 10, key="ms_topn")
+    st.caption("提示：Rank IC 加权按样本内检验结果分配权重，可切到「等权」做稳健性对照；"
+               "缺失因子按行业中性的 0 分处理，仅纳入至少一半因子非空的样本。")
+
+    if not picked_labels:
+        st.warning("请至少选择一个因子。")
+    else:
+        picked_keys = [fac_label_to_key[x] for x in picked_labels]
+        ms_out, ms_z, _ = fm.preprocess(panel, picked_keys, neutral=ms_neutral)
+        ms_ic, _ = fm.ic_table(ms_out, ms_z, ms_target, ms_sel_years)
+        if w_mode == "按 Rank IC 加权" and not ms_ic.empty:
+            ic_map = dict(zip(ms_ic["因子"], ms_ic["Rank IC"].fillna(0)))
+            raw_w = {k: max(float(ic_map.get(fm.FACTOR_SPECS[k][2], 0.0)), 0.01) for k in picked_keys}
+        else:
+            raw_w = {k: 1.0 for k in picked_keys}
+        res = fm.strategy_eval(ms_out, ms_z, raw_w, ms_target, top_n=top_n, years=ms_sel_years)
+        yr = res["yearly"]
+        met = res["metrics"]
+
+        if yr.empty:
+            st.warning("当前参数下无有效回测样本，请调整年份或因子。")
+        else:
+            st.markdown("##### 策略评估指标")
+            grid = st.columns(min(4, max(1, len(met))))
+            for idx, (label, val) in enumerate(met.items()):
+                with grid[idx % len(grid)]:
+                    if isinstance(val, (int, float)):
+                        st.metric(label, f"{val:.2f}" if isinstance(val, float) else f"{val}")
+                    else:
+                        st.metric(label, str(val))
+
+            chart_yr = yr.copy()
+            if ms_is_ret:
+                for c in ["Top组合", "基准(全样本)", "Bottom组合", "超额", "Top中位"]:
+                    chart_yr[c] = chart_yr[c] * 100
+
+            c_perf, c_ex = st.columns([1.25, 1])
+            with c_perf:
+                st.markdown(f"##### 逐年组合表现（{'%' if ms_is_ret else 'pp / %'}）")
+                fig = go.Figure()
+                fig.add_trace(go.Bar(x=chart_yr["年份"].astype(str), y=chart_yr["Top组合"], name=f"Top-{top_n} 组合",
+                                     marker_color="#C0392B"))
+                fig.add_trace(go.Bar(x=chart_yr["年份"].astype(str), y=chart_yr["基准(全样本)"], name="全样本等权基准",
+                                     marker_color="#1652B8"))
+                fig.add_trace(go.Bar(x=chart_yr["年份"].astype(str), y=chart_yr["Bottom组合"], name=f"Bottom-{top_n} 组合",
+                                     marker_color="#7F8C9B"))
+                fig.update_layout(barmode="group", height=340, margin=dict(l=10, r=10, t=30, b=20),
+                                  legend=dict(orientation="h", y=1.12))
+                st.plotly_chart(fig, width="stretch")
+
+            with c_ex:
+                st.markdown("##### 相对基准超额（红正绿负）")
+                fig_e = go.Figure(go.Bar(
+                    x=chart_yr["年份"].astype(str), y=chart_yr["超额"],
+                    marker_color=style_bar_colors(chart_yr["超额"].values),
+                    text=[f"{v:+.2f}" for v in chart_yr["超额"]], textposition="outside",
+                ))
+                fig_e.add_hline(y=0, line_color="#8B97A8", line_width=1)
+                fig_e.update_layout(
+                    height=340, margin=dict(l=10, r=10, t=30, b=20),
+                    yaxis_title="超额（%）" if ms_is_ret else "超额（pp）",
+                )
+                st.plotly_chart(fig_e, width="stretch")
+
+            if ms_is_ret:
+                nav = np.cumprod(1 + yr["Top组合"].values)
+                bnav = np.cumprod(1 + yr["基准(全样本)"].values)
+                st.markdown("##### 累计净值曲线（起点 = 1.00，年度调仓复利）")
+                fig_n = go.Figure()
+                fig_n.add_trace(go.Scatter(x=yr["年份"].astype(str), y=nav, name=f"Top-{top_n} 组合",
+                                           mode="lines+markers", line=dict(color="#C0392B", width=3)))
+                fig_n.add_trace(go.Scatter(x=yr["年份"].astype(str), y=bnav, name="全样本等权基准",
+                                           mode="lines+markers", line=dict(color="#1652B8", width=2, dash="dot")))
+                fig_n.add_hline(y=1.0, line_color="#B7C4D6", line_width=1)
+                fig_n.update_layout(height=300, margin=dict(l=10, r=10, t=24, b=20), yaxis_title="累计净值",
+                                    legend=dict(orientation="h", y=1.12))
+                st.plotly_chart(fig_n, width="stretch")
+            else:
+                cum = chart_yr["超额"].cumsum()
+                st.markdown("##### 累计超额 ΔROE（pp）")
+                fig_n = go.Figure(go.Scatter(x=chart_yr["年份"].astype(str), y=cum, mode="lines+markers",
+                                             line=dict(color="#1652B8", width=3),
+                                             fill="tozeroy", fillcolor="rgba(22,82,184,0.10)"))
+                fig_n.add_hline(y=0, line_color="#B7C4D6", line_width=1)
+                fig_n.update_layout(height=280, margin=dict(l=10, r=10, t=20, b=20), yaxis_title="累计超额（pp）")
+                st.plotly_chart(fig_n, width="stretch")
+
+            st.markdown("##### 逐年明细")
+            disp = chart_yr.copy()
+            if "Top胜率(%)" in disp:
+                disp = disp.rename(columns={"Top胜率(%)": "Top组合胜率(%)"})
+            st.dataframe(disp.round(2), width="stretch", hide_index=True)
+
+            hold = res["holdings"].copy()
+            if not hold.empty:
+                st.markdown(f"##### 最新因子年（{int(yr['年份'].max())}）Top-{top_n} 组合名单")
+                if ms_is_ret:
+                    hold["目标值"] = (hold["目标值"] * 100).round(2)
+                    hold = hold.rename(columns={"目标值": "持有期收益(%)"})
+                else:
+                    hold = hold.rename(columns={"目标值": "次年ΔROE(pp)" if ms_target == "fund_delta" else "次年ROE(%)"})
+                st.dataframe(hold.reset_index(drop=True), width="stretch", hide_index=True)
+
+            if ms_is_ret:
+                st.markdown(
+                    '<div class="rule-boundary"><b>回测口径与局限：</b>'
+                    '行情数据为 AkShare 腾讯源后复权日线，每年取 4 月最后一个交易日收盘价，'
+                    '按「t 年年报披露后于 t+1 年 4 月末买入、持有至 t+2 年 4 月末」计算年度收益，'
+                    '严格规避财报前视偏差；年化超额 = 组合年化收益 − 全样本等权基准年化收益，'
+                    '夏普比率按无风险利率 2% 估算，最大回撤基于年度复利净值。'
+                    '未计入交易佣金、印花税、滑点、涨跌停与停牌流动性约束，且仅 4 个完整持有期，'
+                    '样本外稳健性有限，<b>仅供课程方法演示，不构成投资建议</b>。</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    '<div class="rule-boundary"><b>口径说明：</b>'
+                    '本节评估的是多因子组合相对全样本在「次年 ROE 改善 / 水平」上的超额表现，'
+                    '属于<b>基本面质量预测</b>，不等同于股价收益回测。'
+                    '若要检验策略的真实市场收益，请切换到「真实行情｜披露后持有期收益」口径。</div>',
+                    unsafe_allow_html=True,
+                )
+
 # ---------------- 模块七：大模型辅助解读 ----------------
 with tab6:
     st.subheader("🤖 大模型智能解读")
@@ -1381,7 +1734,7 @@ with tab6:
 
 st.markdown(
     '<div class="footer-note">'
-    '<span>财务数据来自 AkShare（东方财富公开年报数据）· 仅供课程分析演示，不构成投资建议</span>'
+    '<span>财务数据来自 AkShare（东方财富公开年报），行情来自 AkShare（腾讯后复权日线）· 仅供课程分析演示，不构成投资建议</span>'
     '<span class="footer-tag">SWUFE · 数据分析与可视化</span>'
     '</div>',
     unsafe_allow_html=True,
