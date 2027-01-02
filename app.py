@@ -1378,7 +1378,8 @@ with tab8:
     fa_target = fa_target[fa_target_mode]
     is_ret = fa_target == "ret"
 
-    max_test_year = max(ret_years) if is_ret else int(panel["year"].max()) - 1
+    # panel 已配对 t+1 年目标，最大年份本身即可作为基本面检验的末年
+    max_test_year = max(ret_years) if is_ret else int(panel["year"].max())
     fa_neutral = st.checkbox("行业内中性化（剔除 12 板块均值差异）", value=True, key="fa_neutral")
     fa_years = st.slider("检验因子年份区间", 2021, max(2021, max_test_year), (2021, max(2021, max_test_year)), key="fa_years")
     sel_years = list(range(fa_years[0], fa_years[1] + 1))
@@ -1387,7 +1388,7 @@ with tab8:
         st.caption(
             "行情口径：t 年年报最晚于 t+1 年 4 月 30 日披露，故在 t+1 年 4 月末按后复权收盘价买入、"
             "持有至 t+2 年 4 月末卖出，避免前视偏差。年度收益样本覆盖率："
-            + "、".join(f"{y} 年 {cov_by_year.get(y, 0):.0f}%" for y in sorted(cov_by_year))
+            + "、".join(f"{y} 年 {cov_by_year.get(y, 0):.0f}%" for y in sorted(cov_by_year) if y <= 2024)
         )
     else:
         st.caption("基本面代理口径：检验因子对次年盈利改善的解释力，不依赖股价数据；结果不等于股价收益。")
@@ -1512,7 +1513,7 @@ with tab9:
     ms_target_mode = st.radio("评估目标（双轨口径）", target_options, horizontal=True, key="ms_target")
     ms_target = ms_target_map[ms_target_mode]
     ms_is_ret = ms_target == "ret"
-    ms_max_year = max(ret_years) if ms_is_ret else int(panel["year"].max()) - 1
+    ms_max_year = max(ret_years) if ms_is_ret else int(panel["year"].max())
     ms_neutral = st.checkbox("行业内中性化", value=True, key="ms_neutral")
     ms_years = st.slider("回测/检验年份区间", 2021, max(2021, ms_max_year), (2021, max(2021, ms_max_year)), key="ms_years")
     ms_sel_years = list(range(ms_years[0], ms_years[1] + 1))
